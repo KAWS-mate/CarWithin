@@ -30,6 +30,8 @@ public final class P2pController {
     private Route route;
     private int generation, verification;
     private boolean closed, connecting, awaitingGroup;
+    /** Last peer list we pushed to the log, so discovery does not spam one line per refresh. */
+    private String lastPeerSummary = "";
     private final BroadcastReceiver receiver=new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a=i.getAction();
@@ -83,6 +85,14 @@ public final class P2pController {
         if(ready())manager.requestPeers(channel,list->{
             if(closed)return;
             listener.peers(new ArrayList<>(list.getDeviceList()));
+            // Log the raw discovery result: the P2P device name is often not the hotspot SSID,
+            // so an empty instrument list has to be distinguished from an empty discovery.
+            String summary="";
+            for(WifiP2pDevice device:list.getDeviceList()) summary+=device.deviceName+" ["+device.deviceAddress+"] ";
+            if(!summary.equals(lastPeerSummary)) {
+                lastPeerSummary=summary;
+                listener.log(summary.isEmpty()?"P2P 未发现任何设备":("P2P 发现 "+list.getDeviceList().size()+" 台："+summary.trim()));
+            }
             if(!connecting && route==null)listener.connectionStatus(
                     list.getDeviceList().isEmpty()?"正在查找设备，请确认仪表已开启投屏":"请选择要连接的仪表",false);
         });

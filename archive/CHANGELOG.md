@@ -87,7 +87,10 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   `DeviceCatalog.hondaCandidate` 识别 `DIRECT-go-*-xxxxxx` / `DIRECT-LA-xxxxxx`。versionCode 5。
 - **现场诊断增强**：连接日志从 30 条扩到 200 条并加 `HH:mm:ss` 时间戳，诊断页新增「复制全部日志」（剪贴板）。
   versionCode 6。
-- 验证状态：**编译、58 项单元测试、lint 通过；真机 CarWith 出画与本田投屏均未验证。**
+- **仪表发现失败排查**：P2P 每次发现变化都写一条 `P2P 发现 N 台：名称 [地址]`；当前输出页列出**全部**发现到的设备，
+  未匹配当前型号的置灰并标注；新增「直连当前 Wi-Fi 网关」，在仪表只开普通热点时绕过 Wi-Fi Direct。versionCode 7。
+- 验证状态：**小米 CarWith 4.1 握手已在真机走通**（七通道、加密、画布、首帧均成功，2026-12-02 日志）；
+  仪表投屏、本田 PXC 仍未验证。
 
 ### `xiaomi/android-1.0.0` · 2026-12-02
 - 同一套适配的第一版（versionName 1.0.1）。被 `xiaomi/android-1.0.7` 取代，保留作对照与回退。

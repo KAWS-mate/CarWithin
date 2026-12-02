@@ -15,8 +15,8 @@ android {
         applicationId = "com.xmz28.carwithin.xiaomi"
         minSdk = 26
         targetSdk = 36
-        // versionCode 6: 200-entry timestamped log ring + clipboard export for field diagnostics.
-        versionCode = 6
+        // versionCode 7: shows every discovered P2P peer and adds a direct Wi-Fi gateway route.
+        versionCode = 7
         versionName = "1.0.7"
 
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")

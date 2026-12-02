@@ -673,13 +673,19 @@ class MainActivity : ComponentActivity() {
                         open("package:$packageName", android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                     }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("打开应用权限设置") }
                 }
-                state.peers.filter { state.model.matches(it.deviceName) }
-                    .sortedBy { it.deviceName.orEmpty() }.forEach { device ->
-                        Rule()
-                        Setting(ImageVector.vectorResource(R.drawable.ic_output_screen), Indigo, device.deviceName.orEmpty(), device.deviceAddress.orEmpty()) {
-                            service.connect(device)
-                        }
-                    }
+                state.peers.sortedBy { it.deviceName.orEmpty() }.forEach { device ->
+                    Rule()
+                    val matched = state.model.matches(device.deviceName)
+                    // Unmatched peers are still listed (greyed): "nothing in the list" and
+                    // "the dash advertises a different P2P name" must be told apart.
+                    Setting(ImageVector.vectorResource(R.drawable.ic_output_screen), Indigo,
+                        device.deviceName.orEmpty(),
+                        if (matched) device.deviceAddress.orEmpty() else "未匹配「${state.model.title}」",
+                        enabled = matched) { service.connect(device) }
+                }
+                Rule()
+                Setting(Icons.Outlined.Build, Orange, "直连当前 Wi-Fi 网关",
+                    service.wifiGateway() ?: "未连接 Wi-Fi") { service.connectDirect() }
             }
             if (state.connected || state.connecting) {
                 Rule()

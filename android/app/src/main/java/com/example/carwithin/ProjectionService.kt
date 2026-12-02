@@ -116,6 +116,51 @@ class ProjectionService : Service() {
 
     internal fun scan() = p2p.scan()
 
+    /** IPv4 gateway of the Wi-Fi the phone is currently joined to, or null. */
+    internal fun wifiGateway(): String? = directRoute()?.remote()?.hostAddress
+
+    /**
+     * Route straight over the current Wi-Fi instead of Wi-Fi Direct.
+     *
+     * <p>For dashboards that only expose a plain hotspot (no P2P peer), the user joins the dash's
+     * network in system settings; the dash sits in the gateway role, so its address is the default
+     * gateway of that network. Honda dashes are documented to do exactly that.
+     */
+    private fun directRoute(): P2pController.Route? {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+        for (network in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue
+            val link = cm.getLinkProperties(network) ?: continue
+            val gateway = link.routes.firstOrNull { it.isDefaultRoute }?.gateway as? java.net.Inet4Address ?: continue
+            val local = link.linkAddresses.map { it.address }
+                .filterIsInstance<java.net.Inet4Address>().firstOrNull() ?: continue
+            val target = runCatching { Target("direct", "02:00:00:00:00:01") }.getOrNull() ?: continue
+            return P2pController.Route(target, link.interfaceName ?: "", local, gateway, network)
+        }
+        return null
+    }
+
+    /** Connect to the current Wi-Fi gateway (the dash) without Wi-Fi Direct. */
+    internal fun connectDirect(): Boolean {
+        val next = directRoute()
+        if (next == null) {
+            record("直连失败：未连接 Wi-Fi 或该网络没有 IPv4 网关")
+            return false
+        }
+        // Leave any P2P route first: p2p.disconnect() clears route and pushes connected=false.
+        p2p.disconnect()
+        if (output != null) stopOutput()
+        route = next
+        mutableState.update {
+            it.copy(connected = true, connecting = false,
+                connection = "直连仪表 " + (next.remote().hostAddress ?: ""))
+        }
+        record("直连仪表 ${next.remote().hostAddress}（${next.iface()}）")
+        if (source != null) startOutput(false)
+        return true
+    }
+
     internal fun selectModel(model: InstrumentModel) {
         if (state.value.connecting || route != null || needsVehicleNavigation) return
         mutableState.update { it.copy(model = model) }
