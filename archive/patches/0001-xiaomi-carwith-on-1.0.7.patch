@@ -1,0 +1,674 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 09:49:22 +0800
+Subject: [PATCH 1/2] =?UTF-8?q?=E9=80=82=E9=85=8D=E5=B0=8F=E7=B1=B3=20CarW?=
+ =?UTF-8?q?ith=EF=BC=9A=E5=85=A5=E5=8F=A3=E8=AF=86=E5=88=AB=E3=80=81CarLif?=
+ =?UTF-8?q?e=204.1=20=E5=8D=8F=E5=95=86=E3=80=81=E7=8B=AC=E7=AB=8B?=
+ =?UTF-8?q?=E5=AE=89=E8=A3=85=E5=8C=85?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/README.md                             |   3 +-
+ android/app/build.gradle.kts                  |   6 +-
+ android/app/src/main/AndroidManifest.xml      |   8 +-
+ .../com/example/carwithin/AndroidUpdates.kt   |   7 +
+ .../com/example/carwithin/CarLifeHost.java    | 189 ++++++++++++++++++
+ .../com/example/carwithin/MainActivity.kt     |  35 ++--
+ .../example/carwithin/ProjectionService.kt    |   1 +
+ .../carwithin/vendor/carlife/CarLifeLink.java | 162 +++++++++++++--
+ android/app/src/main/res/values/strings.xml   |   4 +-
+ 9 files changed, 379 insertions(+), 36 deletions(-)
+ create mode 100644 android/app/src/main/java/com/example/carwithin/CarLifeHost.java
+
+diff --git a/android/README.md b/android/README.md
+index 2c54beb..1c4794c 100644
+--- a/android/README.md
++++ b/android/README.md
+@@ -6,7 +6,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手
+ 
+ ## 下载与安装
+ 
+-从 [GitHub Releases](https://github.com/xmz28/CarWithin/releases) 下载带有 Android APK 附件的版本，在手机上打开 APK 并按系统提示安装。最低安装目标为 Android 8.0（API 26）。同机 CarLife 还需要手机自带兼容的车联组件，首版以 OPPO Car+ 为测试环境。其他手机、系统版本和 Car+ 版本需要独立验证。
++从 [GitHub Releases](https://github.com/xmz28/CarWithin/releases) 下载带有 Android APK 附件的版本，在手机上打开 APK 并按系统提示安装。最低安装目标为 Android 8.0（API 26）。同机 CarLife 需要手机自带兼容的车联组件：OPPO Car+ 与小米 CarWith（`com.miui.carlink`）已适配，其他车联组件沿用通用入口，需要独立验证。
+ 
+ ## 开始使用
+ 
+@@ -31,6 +31,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手
+ | 设备或功能 | 验证范围 |
+ |---|---|
+ | OPPO PHB110，Android 16 | 已验证本机 CarLife 出画与触控 |
++| 小米 CarWith 4.0.23-20261016（HyperOS） | 已适配入口、CarLife 4.1 协商与通道开放顺序，待真机验证 |
+ | 九号 KZ110 5 寸 | 已验证 OPPO 同机 CarLife 到仪表出画 |
+ | 九号 4.3 寸 | Redmi K30 5G（Android 13）已验证 BLE 配对、自动唤醒导航和 CarLife 投屏 |
+ | 九号 7 寸 | 实验模式，待对应仪表验证 |
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 00c6ecf..0cf4af4 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -10,12 +10,16 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "com.xmz28.carwithin"
++        // Separate application id on purpose: this build is installed next to the official
++        // CarWithin release instead of replacing it (different signature, different app slot).
++        applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+         versionCode = 3
+         versionName = "1.0.7"
+ 
++        buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
++
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+ 
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index db6a0cf..3ffe00b 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -17,9 +17,14 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
++    <!-- Phone-side CarLife "mobile device" apps CarWithin can act as head unit for.
++         Package visibility is needed to resolve the entry activity and read its version. -->
+     <queries>
+         <package android:name="com.oplus.ocar" />
+         <package android:name="com.baidu.carlife.oppo" />
++        <package android:name="com.miui.carlink" />
++        <package android:name="com.baidu.carlife.xiaomi" />
++        <package android:name="com.baidu.carlife" />
+     </queries>
+ 
+     <application
+@@ -27,7 +32,7 @@
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="@string/app_name_variant"
+         android:roundIcon="@mipmap/ic_launcher_round"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.CarWithin">
+@@ -41,7 +46,6 @@
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
+-            android:label="@string/app_name"
+             android:theme="@style/Theme.CarWithin"
+             android:windowSoftInputMode="adjustResize">
+             <intent-filter>
+diff --git a/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt b/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
+index 41d5c48..02b9524 100644
+--- a/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
++++ b/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
+@@ -20,6 +20,12 @@ internal object AndroidUpdates {
+     private val safeApk = Regex("[a-zA-Z0-9._-]+\\.apk")
+     private val digest = Regex("[a-fA-F0-9]{64}")
+ 
++    /**
++     * False for builds shipped under their own application id (the Xiaomi/CarWith variant).
++     * Those install next to the official release, so the official APK is not an update for them.
++     */
++    val selfHosted: Boolean get() = BuildConfig.APPLICATION_ID == BuildConfig.OFFICIAL_APPLICATION_ID
++
+     data class Release(val tag: String, val name: String, val notes: String) {
+         val url get() = "$REPO/releases/tag/$tag"
+     }
+@@ -36,6 +42,7 @@ internal object AndroidUpdates {
+     private data class Candidate(val release: Release, val assets: JSONArray, val published: String)
+ 
+     fun isDue(context: Context): Boolean {
++        if (!selfHosted) return false
+         val next = context.getSharedPreferences("android_updates", Context.MODE_PRIVATE).getLong("next_check", 0)
+         val now = System.currentTimeMillis()
+         return next <= now || next - now > DAY
+diff --git a/android/app/src/main/java/com/example/carwithin/CarLifeHost.java b/android/app/src/main/java/com/example/carwithin/CarLifeHost.java
+new file mode 100644
+index 0000000..c6ab92d
+--- /dev/null
++++ b/android/app/src/main/java/com/example/carwithin/CarLifeHost.java
+@@ -0,0 +1,189 @@
++package com.example.carwithin;
++
++import android.app.Activity;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.os.Build;
++
++/**
++ * Which on-phone car-link app plays the CarLife "mobile device" role, and how it wants to be started.
++ *
++ * <p>CarWithin is the head unit: it dials the CarLife ports that the phone's own car-link app
++ * listens on. That component differs per ROM, and so does the way it is brought up:
++ * <ul>
++ *   <li><b>OPPO Car+</b> exposes {@code com.oplus.ocar.CarlifeActivity}; it opens all seven ports up
++ *       front and negotiates CarLife 4.0.</li>
++ *   <li><b>Xiaomi CarWith</b> ({@code com.miui.carlink}, verified against 4.0.23-20261016) exposes the
++ *       exported {@code com.miui.carlink.castfwk.usb.CarlifeAdbActivity}. Despite the "Adb" in the
++ *       name a plain {@code startActivity} is enough - no root, no adb client, no system signature.
++ *       CarWith keeps VIDEO/MEDIA closed until it has seen the head unit's version, and negotiates
++ *       CarLife 4.1.</li>
++ * </ul>
++ *
++ * <p>Detection is only a hint: the ports are bound by whichever app actually listens, so a wrong
++ * guess surfaces as a connect timeout instead of silently corrupting a session. MIUI additionally
++ * drops the CarWith entry silently unless "background pop-up" (后台弹出界面) is allowed for
++ * CarWithin, which looks exactly like a head unit that never sees port 7240.
++ */
++public final class CarLifeHost {
++
++    /** ROM families this build knows how to bring up. */
++    public enum Brand {
++        /** Verified upstream on OPPO PHB110 / Car+ 8.6.8. */
++        OPPO("OPPO Car+", "com.oplus.ocar", "com.oplus.ocar.CarlifeActivity", 4, 0, false, false),
++        /** Verified against CarWith 4.0.23-20261016 on HyperOS. */
++        XIAOMI("小米 CarWith", "com.miui.carlink", "com.miui.carlink.castfwk.usb.CarlifeAdbActivity", 4, 1, true, true),
++        /** Any other ROM: launch whatever Baidu CarLife component is installed and keep 4.0 framing. */
++        GENERIC("系统车联", null, null, 4, 0, false, false);
++
++        private final String label;
++        private final String packageName;
++        private final String activityName;
++        private final int protocolMajor;
++        private final int protocolMinor;
++        private final boolean deferredChannels;
++        private final boolean officialDeviceInfo;
++
++        Brand(String label, String packageName, String activityName, int protocolMajor, int protocolMinor,
++              boolean deferredChannels, boolean officialDeviceInfo) {
++            this.label = label;
++            this.packageName = packageName;
++            this.activityName = activityName;
++            this.protocolMajor = protocolMajor;
++            this.protocolMinor = protocolMinor;
++            this.deferredChannels = deferredChannels;
++            this.officialDeviceInfo = officialDeviceInfo;
++        }
++    }
++
++    /** CarLife components other ROMs ship; used only when no known vendor app is present. */
++    private static final String[] GENERIC_CANDIDATES = {
++            "com.baidu.carlife.xiaomi",
++            "com.baidu.carlife",
++            "com.samsung.android.carlink",
++            "com.samsung.android.smartcarlink",
++            "com.baidu.carlife.samsung",
++            "com.baidu.carlife.honor",
++    };
++
++    private static final CarLifeHost GENERIC = new CarLifeHost(Brand.GENERIC, null);
++
++    private final Brand brand;
++    private final String launchPackage;
++
++    private CarLifeHost(Brand brand, String launchPackage) {
++        this.brand = brand;
++        this.launchPackage = launchPackage;
++    }
++
++    public static CarLifeHost generic() {
++        return GENERIC;
++    }
++
++    /** Known vendor app first, then any installed Baidu CarLife component, then a do-nothing host. */
++    public static CarLifeHost detect(Context context) {
++        if (context == null) return GENERIC;
++        for (Brand brand : new Brand[]{Brand.OPPO, Brand.XIAOMI}) {
++            if (installed(context, brand.packageName)) return new CarLifeHost(brand, brand.packageName);
++        }
++        for (String candidate : GENERIC_CANDIDATES) {
++            if (installed(context, candidate)) return new CarLifeHost(Brand.GENERIC, candidate);
++        }
++        return GENERIC;
++    }
++
++    private static boolean installed(Context context, String packageName) {
++        if (packageName == null) return false;
++        try {
++            return context.getPackageManager().getApplicationInfo(packageName, 0).enabled;
++        } catch (Exception ignored) {
++            return false;
++        }
++    }
++
++    public Brand brand() {
++        return brand;
++    }
++
++    public String label() {
++        return brand.label;
++    }
++
++    /** Package that hosts the CarLife mobile-device side, or null when nothing compatible is installed. */
++    public String packageName() {
++        return launchPackage;
++    }
++
++    public int protocolMajor() {
++        return brand.protocolMajor;
++    }
++
++    public int protocolMinor() {
++        return brand.protocolMinor;
++    }
++
++    /** True when the phone keeps the media channels closed until it has seen the HU version. */
++    public boolean deferredChannels() {
++        return brand.deferredChannels;
++    }
++
++    /** True when the HU info payload must follow the official CarlifeDeviceInfo field numbers. */
++    public boolean officialDeviceInfo() {
++        return brand.officialDeviceInfo;
++    }
++
++    /** Intent that brings the car-link UI up, or null when this build cannot address it. */
++    public Intent launchIntent(Context context) {
++        if (launchPackage == null) return null;
++        if (brand.activityName != null) {
++            return new Intent()
++                    .setComponent(new android.content.ComponentName(launchPackage, brand.activityName))
++                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        }
++        Intent launch = context.getPackageManager().getLaunchIntentForPackage(launchPackage);
++        return launch == null ? null : launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++    }
++
++    /** Brings the car-link app up. Returns false when the ROM refuses the intent (MIUI background pop-up). */
++    public boolean launch(Activity activity) {
++        Intent intent = launchIntent(activity);
++        if (intent == null) return false;
++        try {
++            activity.startActivity(intent);
++            return true;
++        } catch (Exception refused) {
++            return false;
++        }
++    }
++
++    /**
++     * One-line-per-fact report for the diagnostics page: which component was chosen, its version,
++     * whether the entry still resolves, and whether the Baidu CarLife side is present.
++     */
++    public String diagnose(Context context) {
++        StringBuilder report = new StringBuilder("车联入口：").append(label());
++        if (launchPackage == null) {
++            return report.append(" · 未检测到兼容的车联组件（OPPO Car+ / 小米 CarWith）").toString();
++        }
++        report.append(" · ").append(launchPackage);
++        try {
++            PackageManager manager = context.getPackageManager();
++            PackageInfo info = manager.getPackageInfo(launchPackage, 0);
++            report.append(' ').append(info.versionName);
++            long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
++            report.append("（").append(code).append("）");
++            Intent intent = launchIntent(context);
++            if (intent != null) {
++                boolean resolvable = manager.resolveActivity(intent, 0) != null;
++                report.append(resolvable ? " · 入口可用" : " · 入口不可用（Activity 未导出或已改名）");
++            }
++        } catch (Exception missing) {
++            report.append(" · 未安装");
++        }
++        if (installed(context, "com.baidu.carlife.xiaomi")) report.append(" · 含小米 CarLife 组件");
++        report.append(" · CarLife ").append(protocolMajor()).append('.').append(protocolMinor());
++        return report.toString();
++    }
++}
+diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+index 2015a4e..875edbb 100644
+--- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
++++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
+     private var wifiPermissionDenied by mutableStateOf(false)
+     private var bound = false
+     private var resumed by mutableStateOf(false)
++    /** Which ROM car-link app this phone exposes (OPPO Car+ / Xiaomi CarWith / generic). */
++    private val carHost by lazy { CarLifeHost.detect(this) }
+     private val connection = object : ServiceConnection {
+         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+             projection = (binder as ProjectionService.LocalBinder).service
+@@ -212,6 +214,15 @@ class MainActivity : ComponentActivity() {
+         val idle = service != null && !state.carLifeRunning && !state.outputRunning && !state.connecting
+         fun check(manual: Boolean) {
+             if (checking) return
++            if (!AndroidUpdates.selfHosted) {
++                if (manual) {
++                    result = UpdateResult(
++                        "独立安装版",
++                        "此安装包使用独立包名（${BuildConfig.APPLICATION_ID}），与官方版本共存，不参与官方更新检查。需要新版本时请重新安装本版本的安装包。",
++                    )
++                }
++                return
++            }
+             checking = true
+             lifecycleScope.launch {
+                 try {
+@@ -447,6 +458,10 @@ class MainActivity : ComponentActivity() {
+                                         Setting(Icons.AutoMirrored.Outlined.ArrowForward, Blue, "仅连接 CarLife", enabled = !state.carLifeRunning && service != null) {
+                                             service?.startCarLife()
+                                         }
++                                        Rule()
++                                        Setting(Icons.Outlined.Build, Indigo, "车联入口诊断", carHost.label()) {
++                                            service?.record(carHost.diagnose(this@MainActivity))
++                                        }
+                                     }
+                                     Group("连接日志") {
+                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
+@@ -531,7 +546,7 @@ class MainActivity : ComponentActivity() {
+         service: ProjectionService, state: ProjectionState, showOutput: () -> Unit, fullScreen: () -> Unit, showLiveSurface: Boolean,
+     ) {
+         val colors = MaterialTheme.colorScheme
+-        val carPlusAvailable = remember { packageManager.getLaunchIntentForPackage("com.oplus.ocar") != null }
++        val hostAvailable = remember { carHost.packageName() != null }
+         Group {
+             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+@@ -539,7 +554,7 @@ class MainActivity : ComponentActivity() {
+                         modifier = Modifier.size(32.dp))
+                     Column(Modifier.weight(1f)) {
+                         Text("本机 CarLife", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+-                        Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
++                        Text("${carHost.label()} · 版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+                             color = colors.onSurfaceVariant)
+                     }
+                     if (state.carLifeRunning) TextButton(onClick = fullScreen) { Text("全屏") }
+@@ -554,7 +569,7 @@ class MainActivity : ComponentActivity() {
+                         Text(
+                             when {
+                                 state.carLifeRunning -> state.source
+-                                carPlusAvailable -> "准备就绪"
++                                hostAvailable -> "准备就绪"
+                                 else -> "需要兼容车联组件"
+                             },
+                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+@@ -567,7 +582,7 @@ class MainActivity : ComponentActivity() {
+                         if (state.carLifeRunning) service.stopCarLife()
+                         else {
+                             service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission())
+-                            openCarPlus(this@MainActivity, service)
++                            openCarLink(this@MainActivity, service)
+                         }
+                     },
+                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+@@ -753,15 +768,11 @@ class MainActivity : ComponentActivity() {
+         super.onDestroy()
+     }
+ 
+-    private fun openCarPlus(activity: Activity, service: ProjectionService) {
+-        val carPlus = "com.oplus.ocar"
+-        val direct = Intent().setComponent(ComponentName(carPlus, "$carPlus.CarlifeActivity"))
+-        if (runCatching { activity.startActivity(direct) }.isSuccess) return
+-        val menu = packageManager.getLaunchIntentForPackage(carPlus)
+-        if (menu != null && runCatching { activity.startActivity(menu) }.isSuccess) {
+-            service.record("已打开 Car+，请进入 CarLife 连接界面")
++    private fun openCarLink(activity: Activity, service: ProjectionService) {
++        if (carHost.launch(activity)) {
++            service.record("已打开${carHost.label()}，请进入 CarLife 连接界面")
+         } else {
+-            service.record("无法直接打开 Car+，请从系统车联界面手动进入 CarLife")
++            service.record("无法直接打开${carHost.label()}，请从系统车联界面手动进入 CarLife")
+         }
+     }
+ }
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 3982d5b..2382d9f 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -405,6 +405,7 @@ class ProjectionService : Service() {
+ 
+     private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
+         val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)
++            .apply { configure(CarLifeHost.detect(this@ProjectionService)) }
+         private val surfaceDecoder = SurfaceAvcDecoder(main)
+         private var instrumentDecoder: H264Decoder? = null
+         private var instrumentWaitingForKey = false
+diff --git a/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java b/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+index a1ddb50..bbc554d 100644
+--- a/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
++++ b/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+@@ -1,6 +1,8 @@
+ // Derived from CarNine (c) 2026 xiaolu5hao, Apache-2.0. Modified for CarWithin. See bundled notices.
+ package com.example.carwithin.vendor.carlife;
+ 
++import com.example.carwithin.CarLifeHost;
++
+ import java.io.EOFException;
+ import java.io.IOException;
+ import java.io.InputStream;
+@@ -158,6 +160,11 @@ public final class CarLifeLink {
+     private byte[] aesKey;
+     private volatile boolean encryptionOn;
+ 
++    /** ROM bring-up profile: entry component, protocol version and channel-open order. */
++    private CarLifeHost host = CarLifeHost.generic();
++    private volatile boolean cmdLoopStarted;
++    private volatile boolean versionSent;
++
+     private volatile int canvasWidth;
+     private volatile int canvasHeight;
+     private volatile int canvasFps;
+@@ -176,6 +183,19 @@ public final class CarLifeLink {
+         this.reqFps = fps;
+     }
+ 
++    /**
++     * Selects the phone-side car-link component.
++     *
++     * <p>Optional: without it the link keeps the OPPO-verified behaviour (CarLife 4.0, every channel
++     * opened before the version handshake). Xiaomi CarWith needs the opposite order, because it does
++     * not listen on VIDEO until it has received the HU version.
++     */
++    public void configure(CarLifeHost host) {
++        if (host != null) {
++            this.host = host;
++        }
++    }
++
+     public int getCanvasWidth() {
+         return canvasWidth;
+     }
+@@ -243,13 +263,23 @@ public final class CarLifeLink {
+             attempt++;
+             try {
+                 closeSockets();
++                cmdLoopStarted = false;
++                versionSent = false;
+                 Socket cmd = open(loopback, Channel.CMD, deadline, 500);
+                 install(Channel.CMD, cmd);
+-                for (Channel ch : Channel.values()) {
+-                    if (ch == Channel.CMD) {
+-                        continue;
++                if (host.deferredChannels()) {
++                    // The phone keeps VIDEO..DATA closed until it receives the HU version, so the
++                    // negotiation has to happen while CMD is the only open channel.
++                    sendVersion();
++                    startCmdLoop();
++                    openRemaining(loopback, deadline);
++                } else {
++                    for (Channel ch : Channel.values()) {
++                        if (ch == Channel.CMD) {
++                            continue;
++                        }
++                        install(ch, open(loopback, ch, deadline, 800));
+                     }
+-                    install(ch, open(loopback, ch, deadline, 800));
+                 }
+                 state("七个通道全部连通");
+                 d("七个通道全部连通（第 " + attempt + " 次尝试）");
+@@ -258,10 +288,16 @@ public final class CarLifeLink {
+             } catch (SocketTimeoutException e) {
+                 closeSockets();
+                 if (System.nanoTime() > deadline) {
++                    // Name the component and the MIUI restriction: on HyperOS a silently dropped
++                    // entry looks exactly like a phone that never binds port 7240.
++                    String reason = host.deferredChannels()
++                            ? "等待手机端监听超时：请先在" + host.label() + "里进入 CarLife 连接；"
++                              + "小米手机还需允许 CarWithin「后台弹出界面」"
++                            : "等待手机端监听超时";
+                     closed = true;
+-                    state("等待手机端监听超时");
++                    state(reason);
+                     d("等待 127.0.0.1 端口超时（" + deadlineMs + "ms）");
+-                    callback.onClosed("等待手机端监听超时");
++                    callback.onClosed(reason);
+                     return;
+                 }
+             } catch (ConnectException e) {
+@@ -310,20 +346,82 @@ public final class CarLifeLink {
+     }
+ 
+     private void startThreads() {
+-        daemon("carlife-cmd", () -> readLoop(Channel.CMD));
++        startCmdLoop();
+         daemon("carlife-video", () -> readLoop(Channel.VIDEO));
+         for (Channel ch : new Channel[]{Channel.MEDIA, Channel.TTS, Channel.VR, Channel.DATA}) {
++            // A phone may leave the audio-only channels closed until playback starts.
++            if (sockets.get(ch) == null) {
++                continue;
++            }
+             daemon("carlife-" + ch.name().toLowerCase(), () -> readLoop(ch));
+         }
+-        // 车机先发版本协商
+-        daemon("carlife-hello", () -> {
+-            sleep(120);
+-            try {
+-                sendCmd(MSG_VERSION, new Proto.Writer().int32(1, 4).int32(2, 0).toByteArray());
+-            } catch (IOException e) {
+-                d("发送版本协商失败：" + e);
++        // 车机先发版本协商。延后开通道的路径已经提前发过，这里不能重发：
++        // 重复的版本协商会被手机端当成异常或拒绝。
++        if (!versionSent) {
++            daemon("carlife-hello", () -> {
++                sleep(120);
++                try {
++                    sendVersion();
++                } catch (IOException e) {
++                    d("发送版本协商失败：" + e);
++                }
++            });
++        }
++    }
++
++    private void startCmdLoop() {
++        if (cmdLoopStarted) {
++            return;
++        }
++        cmdLoopStarted = true;
++        daemon("carlife-cmd", () -> readLoop(Channel.CMD));
++    }
++
++    /** Head-unit version negotiation, sent at most once per connection attempt. */
++    private void sendVersion() throws IOException {
++        if (versionSent) {
++            return;
++        }
++        versionSent = true;
++        sendCmd(MSG_VERSION, new Proto.Writer()
++                .int32(1, host.protocolMajor())
++                .int32(2, host.protocolMinor())
++                .toByteArray());
++    }
++
++    /** Opens VIDEO..DATA, waiting for a phone that only exposes them after the version handshake. */
++    private void openRemaining(InetAddress addr, long deadline) throws IOException {
++        // VIDEO and TOUCH carry everything this app forwards; MEDIA/TTS/VR/DATA are drained and
++        // dropped, so a phone that only opens them once audio starts must not block the session.
++        long optionalUntil = System.nanoTime() + 8_000_000_000L;
++        for (Channel ch : Channel.values()) {
++            if (ch == Channel.CMD) {
++                continue;
+             }
+-        });
++            boolean required = ch == Channel.VIDEO || ch == Channel.TOUCH;
++            boolean announced = false;
++            while (true) {
++                if (!running || closed) {
++                    throw new IOException("会话已停止");
++                }
++                try {
++                    install(ch, open(addr, ch, deadline, 800));
++                    break;
++                } catch (SocketTimeoutException e) {
++                    throw e;
++                } catch (ConnectException e) {
++                    if (!required && System.nanoTime() >= optionalUntil) {
++                        d("跳过尚未开放的 " + ch + " 通道（本应用不转发该通道）");
++                        break;
++                    }
++                    if (!announced) {
++                        announced = true;
++                        state("等待手机开放 " + ch + " 通道");
++                    }
++                    sleep(300);
++                }
++            }
++        }
+     }
+ 
+     static String nameOf(int id) {
+@@ -600,13 +698,39 @@ public final class CarLifeLink {
+         }
+     }
+ 
++    /**
++     * HU 设备信息（MSG_RECEIVER_INFO / 0x18003）。
++     *
++     * <p>旧版按「1=系统,2=厂商,3=型号,4=SDK,5=CarLocal」发送。OPPO Car+ 不校验这些字段，所以一直能用。
++     * 官方 CarlifeDeviceInfo 的字段号是 1=os 2=board 3=bootloader 4=brand 5=cpu_abi … 13=manufacturer
++     * 14=model 15=product；Xiaomi CarWith 更严格，因此只在严格宿主上改用官方字段，不改动已验证的 OPPO 路径。
++     */
+     private byte[] receiverInfo() {
++        if (!host.officialDeviceInfo()) {
++            return new Proto.Writer()
++                    .str(1, "Android")
++                    .str(2, android.os.Build.MANUFACTURER)
++                    .str(3, android.os.Build.MODEL)
++                    .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
++                    .str(5, "CarLocal")
++                    .toByteArray();
++        }
+         return new Proto.Writer()
+                 .str(1, "Android")
+-                .str(2, android.os.Build.MANUFACTURER)
+-                .str(3, android.os.Build.MODEL)
+-                .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
+-                .str(5, "CarLocal")
++                .str(2, android.os.Build.BOARD)
++                .str(3, android.os.Build.BOOTLOADER)
++                .str(4, android.os.Build.BRAND)
++                .str(5, android.os.Build.CPU_ABI)
++                .str(6, android.os.Build.CPU_ABI2)
++                .str(7, android.os.Build.DEVICE)
++                .str(8, android.os.Build.DISPLAY)
++                .str(9, android.os.Build.FINGERPRINT)
++                .str(10, android.os.Build.HARDWARE)
++                .str(11, android.os.Build.HOST)
++                .str(12, "carlocal")
++                .str(13, android.os.Build.MANUFACTURER)
++                .str(14, android.os.Build.MODEL)
++                .str(15, android.os.Build.PRODUCT)
+                 .toByteArray();
+     }
+ 
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 1283094..60e5b5d 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -1,3 +1,5 @@
+ <resources>
+     <string name="app_name">CarWithin</string>
+-</resources>
+\ No newline at end of file
++    <!-- Launcher label for builds that install next to the official release instead of replacing it. -->
++    <string name="app_name_variant">CarWithin 小米版</string>
++</resources>
+-- 
+2.55.0.windows.2
+
