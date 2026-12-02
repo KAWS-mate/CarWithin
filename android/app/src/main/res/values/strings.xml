@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">CarWithin</string>
+    <!-- Launcher label for builds that install next to the official release instead of replacing it. -->
+    <string name="app_name_variant">CarWithin 小米版</string>
 </resources>

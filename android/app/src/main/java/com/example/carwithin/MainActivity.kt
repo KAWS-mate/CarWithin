@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
     private var wifiPermissionDenied by mutableStateOf(false)
     private var bound = false
     private var resumed by mutableStateOf(false)
+    /** Which ROM car-link app this phone exposes (OPPO Car+ / Xiaomi CarWith / generic). */
+    private val carHost by lazy { CarLifeHost.detect(this) }
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             projection = (binder as ProjectionService.LocalBinder).service
@@ -212,6 +214,15 @@ class MainActivity : ComponentActivity() {
         val idle = service != null && !state.carLifeRunning && !state.outputRunning && !state.connecting
         fun check(manual: Boolean) {
             if (checking) return
+            if (!AndroidUpdates.selfHosted) {
+                if (manual) {
+                    result = UpdateResult(
+                        "独立安装版",
+                        "此安装包使用独立包名（${BuildConfig.APPLICATION_ID}），与官方版本共存，不参与官方更新检查。需要新版本时请重新安装本版本的安装包。",
+                    )
+                }
+                return
+            }
             checking = true
             lifecycleScope.launch {
                 try {
@@ -447,6 +458,10 @@ class MainActivity : ComponentActivity() {
                                         Setting(Icons.AutoMirrored.Outlined.ArrowForward, Blue, "仅连接 CarLife", enabled = !state.carLifeRunning && service != null) {
                                             service?.startCarLife()
                                         }
+                                        Rule()
+                                        Setting(Icons.Outlined.Build, Indigo, "车联入口诊断", carHost.label()) {
+                                            service?.record(carHost.diagnose(this@MainActivity))
+                                        }
                                     }
                                     Group("连接日志") {
                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
@@ -531,7 +546,7 @@ class MainActivity : ComponentActivity() {
         service: ProjectionService, state: ProjectionState, showOutput: () -> Unit, fullScreen: () -> Unit, showLiveSurface: Boolean,
     ) {
         val colors = MaterialTheme.colorScheme
-        val carPlusAvailable = remember { packageManager.getLaunchIntentForPackage("com.oplus.ocar") != null }
+        val hostAvailable = remember { carHost.packageName() != null }
         Group {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -539,7 +554,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.size(32.dp))
                     Column(Modifier.weight(1f)) {
                         Text("本机 CarLife", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+                        Text("${carHost.label()} · 版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant)
                     }
                     if (state.carLifeRunning) TextButton(onClick = fullScreen) { Text("全屏") }
@@ -554,7 +569,7 @@ class MainActivity : ComponentActivity() {
                         Text(
                             when {
                                 state.carLifeRunning -> state.source
-                                carPlusAvailable -> "准备就绪"
+                                hostAvailable -> "准备就绪"
                                 else -> "需要兼容车联组件"
                             },
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
@@ -567,7 +582,7 @@ class MainActivity : ComponentActivity() {
                         if (state.carLifeRunning) service.stopCarLife()
                         else {
                             service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission())
-                            openCarPlus(this@MainActivity, service)
+                            openCarLink(this@MainActivity, service)
                         }
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -753,15 +768,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun openCarPlus(activity: Activity, service: ProjectionService) {
-        val carPlus = "com.oplus.ocar"
-        val direct = Intent().setComponent(ComponentName(carPlus, "$carPlus.CarlifeActivity"))
-        if (runCatching { activity.startActivity(direct) }.isSuccess) return
-        val menu = packageManager.getLaunchIntentForPackage(carPlus)
-        if (menu != null && runCatching { activity.startActivity(menu) }.isSuccess) {
-            service.record("已打开 Car+，请进入 CarLife 连接界面")
+    private fun openCarLink(activity: Activity, service: ProjectionService) {
+        if (carHost.launch(activity)) {
+            service.record("已打开${carHost.label()}，请进入 CarLife 连接界面")
         } else {
-            service.record("无法直接打开 Car+，请从系统车联界面手动进入 CarLife")
+            service.record("无法直接打开${carHost.label()}，请从系统车联界面手动进入 CarLife")
         }
     }
 }

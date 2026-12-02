@@ -1,6 +1,8 @@
 // Derived from CarNine (c) 2026 xiaolu5hao, Apache-2.0. Modified for CarWithin. See bundled notices.
 package com.example.carwithin.vendor.carlife;
 
+import com.example.carwithin.CarLifeHost;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -158,6 +160,11 @@ public final class CarLifeLink {
     private byte[] aesKey;
     private volatile boolean encryptionOn;
 
+    /** ROM bring-up profile: entry component, protocol version and channel-open order. */
+    private CarLifeHost host = CarLifeHost.generic();
+    private volatile boolean cmdLoopStarted;
+    private volatile boolean versionSent;
+
     private volatile int canvasWidth;
     private volatile int canvasHeight;
     private volatile int canvasFps;
@@ -174,6 +181,19 @@ public final class CarLifeLink {
         this.reqWidth = width;
         this.reqHeight = height;
         this.reqFps = fps;
+    }
+
+    /**
+     * Selects the phone-side car-link component.
+     *
+     * <p>Optional: without it the link keeps the OPPO-verified behaviour (CarLife 4.0, every channel
+     * opened before the version handshake). Xiaomi CarWith needs the opposite order, because it does
+     * not listen on VIDEO until it has received the HU version.
+     */
+    public void configure(CarLifeHost host) {
+        if (host != null) {
+            this.host = host;
+        }
     }
 
     public int getCanvasWidth() {
@@ -243,13 +263,23 @@ public final class CarLifeLink {
             attempt++;
             try {
                 closeSockets();
+                cmdLoopStarted = false;
+                versionSent = false;
                 Socket cmd = open(loopback, Channel.CMD, deadline, 500);
                 install(Channel.CMD, cmd);
-                for (Channel ch : Channel.values()) {
-                    if (ch == Channel.CMD) {
-                        continue;
+                if (host.deferredChannels()) {
+                    // The phone keeps VIDEO..DATA closed until it receives the HU version, so the
+                    // negotiation has to happen while CMD is the only open channel.
+                    sendVersion();
+                    startCmdLoop();
+                    openRemaining(loopback, deadline);
+                } else {
+                    for (Channel ch : Channel.values()) {
+                        if (ch == Channel.CMD) {
+                            continue;
+                        }
+                        install(ch, open(loopback, ch, deadline, 800));
                     }
-                    install(ch, open(loopback, ch, deadline, 800));
                 }
                 state("七个通道全部连通");
                 d("七个通道全部连通（第 " + attempt + " 次尝试）");
@@ -258,10 +288,16 @@ public final class CarLifeLink {
             } catch (SocketTimeoutException e) {
                 closeSockets();
                 if (System.nanoTime() > deadline) {
+                    // Name the component and the MIUI restriction: on HyperOS a silently dropped
+                    // entry looks exactly like a phone that never binds port 7240.
+                    String reason = host.deferredChannels()
+                            ? "等待手机端监听超时：请先在" + host.label() + "里进入 CarLife 连接；"
+                              + "小米手机还需允许 CarWithin「后台弹出界面」"
+                            : "等待手机端监听超时";
                     closed = true;
-                    state("等待手机端监听超时");
+                    state(reason);
                     d("等待 127.0.0.1 端口超时（" + deadlineMs + "ms）");
-                    callback.onClosed("等待手机端监听超时");
+                    callback.onClosed(reason);
                     return;
                 }
             } catch (ConnectException e) {
@@ -310,20 +346,82 @@ public final class CarLifeLink {
     }
 
     private void startThreads() {
-        daemon("carlife-cmd", () -> readLoop(Channel.CMD));
+        startCmdLoop();
         daemon("carlife-video", () -> readLoop(Channel.VIDEO));
         for (Channel ch : new Channel[]{Channel.MEDIA, Channel.TTS, Channel.VR, Channel.DATA}) {
+            // A phone may leave the audio-only channels closed until playback starts.
+            if (sockets.get(ch) == null) {
+                continue;
+            }
             daemon("carlife-" + ch.name().toLowerCase(), () -> readLoop(ch));
         }
-        // 车机先发版本协商
-        daemon("carlife-hello", () -> {
-            sleep(120);
-            try {
-                sendCmd(MSG_VERSION, new Proto.Writer().int32(1, 4).int32(2, 0).toByteArray());
-            } catch (IOException e) {
-                d("发送版本协商失败：" + e);
+        // 车机先发版本协商。延后开通道的路径已经提前发过，这里不能重发：
+        // 重复的版本协商会被手机端当成异常或拒绝。
+        if (!versionSent) {
+            daemon("carlife-hello", () -> {
+                sleep(120);
+                try {
+                    sendVersion();
+                } catch (IOException e) {
+                    d("发送版本协商失败：" + e);
+                }
+            });
+        }
+    }
+
+    private void startCmdLoop() {
+        if (cmdLoopStarted) {
+            return;
+        }
+        cmdLoopStarted = true;
+        daemon("carlife-cmd", () -> readLoop(Channel.CMD));
+    }
+
+    /** Head-unit version negotiation, sent at most once per connection attempt. */
+    private void sendVersion() throws IOException {
+        if (versionSent) {
+            return;
+        }
+        versionSent = true;
+        sendCmd(MSG_VERSION, new Proto.Writer()
+                .int32(1, host.protocolMajor())
+                .int32(2, host.protocolMinor())
+                .toByteArray());
+    }
+
+    /** Opens VIDEO..DATA, waiting for a phone that only exposes them after the version handshake. */
+    private void openRemaining(InetAddress addr, long deadline) throws IOException {
+        // VIDEO and TOUCH carry everything this app forwards; MEDIA/TTS/VR/DATA are drained and
+        // dropped, so a phone that only opens them once audio starts must not block the session.
+        long optionalUntil = System.nanoTime() + 8_000_000_000L;
+        for (Channel ch : Channel.values()) {
+            if (ch == Channel.CMD) {
+                continue;
             }
-        });
+            boolean required = ch == Channel.VIDEO || ch == Channel.TOUCH;
+            boolean announced = false;
+            while (true) {
+                if (!running || closed) {
+                    throw new IOException("会话已停止");
+                }
+                try {
+                    install(ch, open(addr, ch, deadline, 800));
+                    break;
+                } catch (SocketTimeoutException e) {
+                    throw e;
+                } catch (ConnectException e) {
+                    if (!required && System.nanoTime() >= optionalUntil) {
+                        d("跳过尚未开放的 " + ch + " 通道（本应用不转发该通道）");
+                        break;
+                    }
+                    if (!announced) {
+                        announced = true;
+                        state("等待手机开放 " + ch + " 通道");
+                    }
+                    sleep(300);
+                }
+            }
+        }
     }
 
     static String nameOf(int id) {
@@ -600,13 +698,39 @@ public final class CarLifeLink {
         }
     }
 
+    /**
+     * HU 设备信息（MSG_RECEIVER_INFO / 0x18003）。
+     *
+     * <p>旧版按「1=系统,2=厂商,3=型号,4=SDK,5=CarLocal」发送。OPPO Car+ 不校验这些字段，所以一直能用。
+     * 官方 CarlifeDeviceInfo 的字段号是 1=os 2=board 3=bootloader 4=brand 5=cpu_abi … 13=manufacturer
+     * 14=model 15=product；Xiaomi CarWith 更严格，因此只在严格宿主上改用官方字段，不改动已验证的 OPPO 路径。
+     */
     private byte[] receiverInfo() {
+        if (!host.officialDeviceInfo()) {
+            return new Proto.Writer()
+                    .str(1, "Android")
+                    .str(2, android.os.Build.MANUFACTURER)
+                    .str(3, android.os.Build.MODEL)
+                    .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
+                    .str(5, "CarLocal")
+                    .toByteArray();
+        }
         return new Proto.Writer()
                 .str(1, "Android")
-                .str(2, android.os.Build.MANUFACTURER)
-                .str(3, android.os.Build.MODEL)
-                .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
-                .str(5, "CarLocal")
+                .str(2, android.os.Build.BOARD)
+                .str(3, android.os.Build.BOOTLOADER)
+                .str(4, android.os.Build.BRAND)
+                .str(5, android.os.Build.CPU_ABI)
+                .str(6, android.os.Build.CPU_ABI2)
+                .str(7, android.os.Build.DEVICE)
+                .str(8, android.os.Build.DISPLAY)
+                .str(9, android.os.Build.FINGERPRINT)
+                .str(10, android.os.Build.HARDWARE)
+                .str(11, android.os.Build.HOST)
+                .str(12, "carlocal")
+                .str(13, android.os.Build.MANUFACTURER)
+                .str(14, android.os.Build.MODEL)
+                .str(15, android.os.Build.PRODUCT)
                 .toByteArray();
     }
 

@@ -405,6 +405,7 @@ class ProjectionService : Service() {
 
     private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
         val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)
+            .apply { configure(CarLifeHost.detect(this@ProjectionService)) }
         private val surfaceDecoder = SurfaceAvcDecoder(main)
         private var instrumentDecoder: H264Decoder? = null
         private var instrumentWaitingForKey = false

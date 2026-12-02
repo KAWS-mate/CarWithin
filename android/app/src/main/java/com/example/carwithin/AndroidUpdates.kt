@@ -20,6 +20,12 @@ internal object AndroidUpdates {
     private val safeApk = Regex("[a-zA-Z0-9._-]+\\.apk")
     private val digest = Regex("[a-fA-F0-9]{64}")
 
+    /**
+     * False for builds shipped under their own application id (the Xiaomi/CarWith variant).
+     * Those install next to the official release, so the official APK is not an update for them.
+     */
+    val selfHosted: Boolean get() = BuildConfig.APPLICATION_ID == BuildConfig.OFFICIAL_APPLICATION_ID
+
     data class Release(val tag: String, val name: String, val notes: String) {
         val url get() = "$REPO/releases/tag/$tag"
     }
@@ -36,6 +42,7 @@ internal object AndroidUpdates {
     private data class Candidate(val release: Release, val assets: JSONArray, val published: String)
 
     fun isDue(context: Context): Boolean {
+        if (!selfHosted) return false
         val next = context.getSharedPreferences("android_updates", Context.MODE_PRIVATE).getLong("next_check", 0)
         val now = System.currentTimeMillis()
         return next <= now || next - now > DAY
