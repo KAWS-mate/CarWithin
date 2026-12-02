@@ -10,6 +10,7 @@
 | 0002 | `c837e51` | 独立安装版改用 versionCode 4，避免与已装的 1.0.1 同号 | 1 file changed, 3 insertions(+), 1 deletion(-) |
 | 0003 | `d25e629` | 新增本田 NWG150（亿连 PXC）实验支持：HONDA_TCP 传输、仪表自适应画布、SWITCH_FRONT 补发 | 11 files changed, 191 insertions(+), 33 deletions(-) |
 | 0004 | `d6513de` | 诊断增强：连接日志 200 条 + 时间戳 + 一键复制 | 5 files changed, 19 insertions(+), 5 deletions(-) |
+| 0005 | `7822d40` | 仪表发现排查：记录 P2P 发现结果、列出未匹配设备、新增直连 Wi-Fi 网关 | 6 files changed, 76 insertions(+), 12 deletions(-) |
 
 ## 重放
 
@@ -19,6 +20,7 @@ git am archive/patches/on-1.0.7/0001-6dfa927.patch
 git am archive/patches/on-1.0.7/0002-c837e51.patch
 git am archive/patches/on-1.0.7/0003-d25e629.patch
 git am archive/patches/on-1.0.7/0004-d6513de.patch
+git am archive/patches/on-1.0.7/0005-7822d40.patch
 ```
 
 补丁只包含 `android/` 下的代码与配置；`archive/`、`HANDOVER.md`、`DEVELOPMENT.md` 通过 git 历史归档，不重放。
