@@ -10,11 +10,15 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.xmz28.carwithin"
+        // Separate application id on purpose: this build is installed next to the official
+        // CarWithin release instead of replacing it (different signature, different app slot).
+        applicationId = "com.xmz28.carwithin.xiaomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
+
+        buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

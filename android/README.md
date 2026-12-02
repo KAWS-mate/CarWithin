@@ -6,7 +6,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手�
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/xmz28/CarWithin/releases) 下载带有 Android APK 附件的版本，在手机上打开 APK 并按系统提示安装。最低安装目标为 Android 8.0（API 26）。同机 CarLife 还需要手机自带兼容的车联组件，首版以 OPPO Car+ 为测试环境。其他手机、系统版本和 Car+ 版本需要独立验证。
+从 [GitHub Releases](https://github.com/xmz28/CarWithin/releases) 下载带有 Android APK 附件的版本，在手机上打开 APK 并按系统提示安装。最低安装目标为 Android 8.0（API 26）。同机 CarLife 需要手机自带兼容的车联组件：OPPO Car+ 与小米 CarWith（`com.miui.carlink`）已适配，其他车联组件沿用通用入口，需要独立验证。
 
 ## 开始使用
 
@@ -22,6 +22,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手�
 | 设备或功能 | 验证范围 |
 |---|---|
 | OPPO PHB110，Android 16 | 已验证本机 CarLife 出画与触控 |
+| 小米 CarWith 4.0.23-20261016（HyperOS） | 已适配入口、CarLife 4.1 协商与通道开放顺序，待真机验证 |
 | 九号 KZ110 5 寸 | 已验证 OPPO 同机 CarLife 到仪表出画 |
 | 九号 7 寸、九号 4.3 寸 | 实验模式，待对应仪表验证 |
 | 台铃 4.3 寸、极核 6.2 寸 | 已接入协议预设，待 CarWithin 真机验证 |
