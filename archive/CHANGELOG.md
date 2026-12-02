@@ -85,6 +85,8 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   与 `InstrumentModel.HONDA_NWG150`；`TailingConnection` 增加本田分支（官方包名、编码字段 3、
   `[u32 len][Annex-B]` 帧、SN 回 `0x201C0`、SWITCH_FRONT 超时补发），媒体尺寸以仪表 `0x10` 为准。
   `DeviceCatalog.hondaCandidate` 识别 `DIRECT-go-*-xxxxxx` / `DIRECT-LA-xxxxxx`。versionCode 5。
+- **现场诊断增强**：连接日志从 30 条扩到 200 条并加 `HH:mm:ss` 时间戳，诊断页新增「复制全部日志」（剪贴板）。
+  versionCode 6。
 - 验证状态：**编译、58 项单元测试、lint 通过；真机 CarWith 出画与本田投屏均未验证。**
 
 ### `xiaomi/android-1.0.0` · 2026-12-02

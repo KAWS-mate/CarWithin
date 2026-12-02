@@ -15,8 +15,8 @@ android {
         applicationId = "com.xmz28.carwithin.xiaomi"
         minSdk = 26
         targetSdk = 36
-        // versionCode 5: adds the Honda NWG150 (PXC) experiment on top of 1.0.7.
-        versionCode = 5
+        // versionCode 6: 200-entry timestamped log ring + clipboard export for field diagnostics.
+        versionCode = 6
         versionName = "1.0.7"
 
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")

@@ -463,6 +463,16 @@ class MainActivity : ComponentActivity() {
                                             service?.record(carHost.diagnose(this@MainActivity))
                                         }
                                     }
+                                    Group("日志") {
+                                        Setting(Icons.Outlined.Share, Indigo, "复制全部日志", "${state.logs.size} 条") {
+                                            val text = state.logs.joinToString("\n")
+                                            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                                            clipboard?.setPrimaryClip(
+                                                android.content.ClipData.newPlainText("CarWithin 日志", text))
+                                            android.widget.Toast.makeText(this@MainActivity,
+                                                "已复制 ${state.logs.size} 条日志", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                     Group("连接日志") {
                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
                                         else state.logs.forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),

@@ -361,7 +361,9 @@ class ProjectionService : Service() {
     internal fun record(message: String) {
         if (message.isBlank()) return
         android.util.Log.i("CarWithin", message)
-        mutableState.update { it.copy(logs = (listOf(message) + it.logs).take(30)) }
+        // Keep enough history to cover a whole connect attempt (CarLife + instrument), newest first.
+        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        mutableState.update { it.copy(logs = (listOf("$stamp  $message") + it.logs).take(200)) }
     }
 
     private fun keepRunning() {
