@@ -12,6 +12,7 @@
 | 0004 | `d6513de` | 诊断增强：连接日志 200 条 + 时间戳 + 一键复制 | 5 files changed, 19 insertions(+), 5 deletions(-) |
 | 0005 | `7822d40` | 仪表发现排查：记录 P2P 发现结果、列出未匹配设备、新增直连 Wi-Fi 网关 | 6 files changed, 76 insertions(+), 12 deletions(-) |
 | 0006 | `fa587ad` | 本田设备名按实车修正：NWG150-C885B9 无 DIRECT-go- 前缀 | 5 files changed, 24 insertions(+), 8 deletions(-) |
+| 0007 | `8c4e51e` | 版本号改为四位制：versionName 追加与 versionCode 同值的第四位（1.0.7.9），新增 bump-version 脚本 | 6 files changed, 84 insertions(+), 11 deletions(-) |
 
 ## 重放
 
@@ -23,6 +24,7 @@ git am archive/patches/on-1.0.7/0003-d25e629.patch
 git am archive/patches/on-1.0.7/0004-d6513de.patch
 git am archive/patches/on-1.0.7/0005-7822d40.patch
 git am archive/patches/on-1.0.7/0006-fa587ad.patch
+git am archive/patches/on-1.0.7/0007-8c4e51e.patch
 ```
 
 补丁只包含 `android/` 下的代码与配置；`archive/`、`HANDOVER.md`、`DEVELOPMENT.md` 通过 git 历史归档，不重放。
