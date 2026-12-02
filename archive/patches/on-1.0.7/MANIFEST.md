@@ -2,7 +2,7 @@
 
 > 由 `archive/scripts/refresh-archive.ps1` 自动生成。编号与哈希来自 git，请勿手工改。
 
-基线：`android-v1.0.7`　当前分支：`xiaomi/android-1.0.7`　生成于 `d6513de`
+基线：`android-v1.0.7`　当前分支：`xiaomi/android-1.0.7`（每次刷新只随补丁内容变化，不写入临时 HEAD，便于重复运行）
 
 | 序号 | 提交 | 说明 | 规模 |
 |---|---|---|---|
