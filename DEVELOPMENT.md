@@ -76,7 +76,7 @@ MainActivity 各页面（HOME / SETTINGS / OUTPUT / DIAGNOSTICS …）
 | `NinebotJpegProtocol.java` | 九号 4.3 寸 JPEG over RTP | 1400 分片 |
 | `Kcp.java` | ikcp 可靠 UDP 移植 | 七寸用，conv 由心跳回包协商 |
 | `TailingProtocol.java` | 台铃/极核 PXC 帧格式 | 16 字节控制头、8 字节配套头 |
-| `TailingConnection.java` | 台铃/极核 TCP 会话（三端口 + 出向控制） | RSA-1024 身份回显 |
+| `TailingConnection.java` | 台铃/极核/本田 PXC 会话（三品牌共用一套骨架，按 transport 分支） | RSA-1024 身份回显；本田见 5.7 |
 | `NinebotVehicleBle.kt` | **v1.0.7**：九号车辆 BLE 配对、密钥、导航唤醒 | MTU 协商后整帧写入 |
 | `NinebotBleProtocol.kt` | **v1.0.7**：BLE 帧组装、V2 加密、导航 ACK 判定 | 纯逻辑，单测覆盖 |
 | `NinebotJpegHeartbeat.java` | **v1.0.7**：JPEG 会话的心跳门控 | 4 秒无有效回应停发 |
@@ -158,6 +158,7 @@ MD → HU  VIDEO_FRAME 0x20001（持续）
 | `JPEG` | 九号 4.3 寸 | 同上 | JPEG 切片，1400 分片 | v1.0.7 起需先收到有效 RTCP 心跳 |
 | `TAILING_TCP` | 台铃 4.3 寸 | TCP 10920/10921/10922，出向 10930 | PXC：每帧「请求 114 → 回 JPEG」 | RSA-1024 身份回显 |
 | `ZEEHO_TCP` | 极核 6.2 寸 | 同上 | PXC + H.264，逐帧反馈 `0x72` | 需 1024×480 H.264 |
+| `HONDA_TCP` | 本田 7 寸（NWG150 / NS150 系） | 同上 | PXC + H.264，`[u32 长度][Annex-B]`，无前缀 | 画布由仪表 `0x10` 决定；`0x201D0` 按需补发 |
 
 ### 5.2 编码链路
 
@@ -202,7 +203,25 @@ MD → HU  VIDEO_FRAME 0x20001（持续）
 
 ---
 
-## 6. 宿主适配层 `CarLifeHost`（本项目）
+### 5.7 本田 PXC 方言（NWG150 / NS150 系）
+
+与台铃/极核共用同一套端口骨架，差异集中在准入与帧封装：
+
+| 环节 | 台铃 / 极核 | 本田 |
+|---|---|---|
+| 预握手包名 | 本 App 包名 | `com.sundirohonda.app`（官方 App） |
+| 身份校验 | 必须等于 `TL-DASH-V2` / `ZEEHO-xxxx` | 只要求有 `HUName` 与 `HUID`，名称原样记录 |
+| 本机信息 | `supportFunction=128` 或 `supportFunctionEx` | `supportFunction=0`、`supportFunctionEx=0`、`appVersionFingerPrint=carwithin` |
+| SN 校验 `0x103E0` | 无 | 只回 `0x201C0 {"isOk":true,…}`，不回 `cmd+1` |
+| 媒体配置 `0x10` | 尺寸必须等于预设，否则断开 | **以仪表报的尺寸为准**，回 `[u32 3][u16 w][u16 h]` |
+| 视频帧 | JPEG（台铃）／`[8B 前缀][u32 长度][Annex-B]`（极核） | `[u32 长度][Annex-B]`，无前缀 |
+| `0x201D0 SWITCH_FRONT` | 不需要 | 部分车型需要；本项目**等逐帧请求超时 3 秒才补发** |
+
+`TailingConnection` 记录 `negotiatedWidth/Height`，`MirrorSession` 用它建立编码器，
+预设尺寸只作兜底；日志会打印「媒体协商画布 W×H」。
+本田分支详见 `archive/DECISIONS.md` 的 ADR-010。
+
+
 
 ### 6.1 为什么需要
 
@@ -265,7 +284,7 @@ host.diagnose(context)     // 诊断页一行日志
 
 | 层 | 位置 | 看什么 |
 |---|---|---|
-| 应用内 | 设置 → 诊断与实验 → 连接日志 | 最近 30 条，含握手阶段与错误原因 |
+| 应用内 | 设置 → 诊断与实验 → 连接日志 | 最近 **200 条**（带 `HH:mm:ss` 时间戳），页面顶部有「复制全部日志」 |
 | 应用内 | 设置 → 诊断与实验 → 车联入口诊断 | 宿主包名、版本号、入口是否可解析 |
 | 系统 | `adb logcat -s CarWithin CarWithinPreview` | 完整日志，含 `Log.i("CarWithin", …)` 与预览帧率 |
 

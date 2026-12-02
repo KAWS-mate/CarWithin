@@ -12,8 +12,10 @@
 | [INDEX.md](INDEX.md) | 归档索引与恢复方法 | 需要找回历史版本时 |
 | [REFS.md](REFS.md) | 分支/标签/提交对照 | 需要定位版本时 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更史 | 想知道某功能哪版来的 |
-| [DECISIONS.md](DECISIONS.md) | 决策记录（ADR） | 想改已有设计前，先看为什么这样定 |
+| [DECISIONS.md](DECISIONS.md) | 决策记录（ADR-001 ~ ADR-010） | 想改已有设计前，先看为什么这样定 |
 | [ARTIFACTS.md](ARTIFACTS.md) | 构建产物与校验值 | 校验手上的 APK 时 |
+| [patches/README.md](patches/README.md) | 补丁序列说明与重放命令 | 想在新基线上重放本地改动时 |
+| [scripts/refresh-archive.ps1](scripts/refresh-archive.ps1) | 一键刷新 bundle + 补丁 + MANIFEST | 发版前 |
 
 ## 2. 上游文档：iOS 侧（仓库根目录）
 

@@ -1,0 +1,71 @@
+From d6513de624baa5b4ffe6b18db57c5aa70e195fa9 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 12:03:34 +0800
+Subject: [PATCH 4/4] =?UTF-8?q?=E8=AF=8A=E6=96=AD=E5=A2=9E=E5=BC=BA?=
+ =?UTF-8?q?=EF=BC=9A=E8=BF=9E=E6=8E=A5=E6=97=A5=E5=BF=97=20200=20=E6=9D=A1?=
+ =?UTF-8?q?=20+=20=E6=97=B6=E9=97=B4=E6=88=B3=20+=20=E4=B8=80=E9=94=AE?=
+ =?UTF-8?q?=E5=A4=8D=E5=88=B6?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                           |  4 ++--
+ .../main/java/com/example/carwithin/MainActivity.kt    | 10 ++++++++++
+ .../java/com/example/carwithin/ProjectionService.kt    |  4 +++-
+ 3 files changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index ec772d6..52dd09a 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -15,8 +15,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        // versionCode 5: adds the Honda NWG150 (PXC) experiment on top of 1.0.7.
+-        versionCode = 5
++        // versionCode 6: 200-entry timestamped log ring + clipboard export for field diagnostics.
++        versionCode = 6
+         versionName = "1.0.7"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+index 875edbb..7d46778 100644
+--- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
++++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+@@ -463,6 +463,16 @@ class MainActivity : ComponentActivity() {
+                                             service?.record(carHost.diagnose(this@MainActivity))
+                                         }
+                                     }
++                                    Group("日志") {
++                                        Setting(Icons.Outlined.Share, Indigo, "复制全部日志", "${state.logs.size} 条") {
++                                            val text = state.logs.joinToString("\n")
++                                            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
++                                            clipboard?.setPrimaryClip(
++                                                android.content.ClipData.newPlainText("CarWithin 日志", text))
++                                            android.widget.Toast.makeText(this@MainActivity,
++                                                "已复制 ${state.logs.size} 条日志", android.widget.Toast.LENGTH_SHORT).show()
++                                        }
++                                    }
+                                     Group("连接日志") {
+                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
+                                         else state.logs.forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 2382d9f..d9a9765 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -361,7 +361,9 @@ class ProjectionService : Service() {
+     internal fun record(message: String) {
+         if (message.isBlank()) return
+         android.util.Log.i("CarWithin", message)
+-        mutableState.update { it.copy(logs = (listOf(message) + it.logs).take(30)) }
++        // Keep enough history to cover a whole connect attempt (CarLife + instrument), newest first.
++        val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
++        mutableState.update { it.copy(logs = (listOf("$stamp  $message") + it.logs).take(200)) }
+     }
+ 
+     private fun keepRunning() {
+-- 
+2.55.0.windows.2
+

@@ -17,8 +17,8 @@ CarWithin 让手机「扮演车机」：接管本机 CarLife，把画面再投�
 | 代码 | 可编译，分支 `xiaomi/android-1.0.7`，工作区干净 |
 | 单测 | **56 项全部通过** |
 | Lint | **0 error / 40 warning**（存量风格项） |
-| 产物 | `.toolchain/out/CarWithin-1.0.7-xiaomi.apk`（1.0.7 / versionCode 4 / debug 签名） |
-| **真机验证** | **未完成**：小米 CarWith 出画这条路还没在我们手上跑通一次 |
+| 产物 | `.toolchain/out/CarWithin-1.0.7-xiaomi-honda.apk`（1.0.7 / versionCode 6 / debug 签名） |
+| **真机验证** | **未完成**：小米 CarWith 出画、本田 NWG150 投屏都还没在我们手上跑通一次 |
 
 > 一句话风险提示：**代码层面全部就绪，卡点在真机联调**。接手第一件事就是装机看日志。
 
@@ -31,6 +31,7 @@ CARWITH/
 ├─ HANDOVER.md            ← 本文件
 ├─ DEVELOPMENT.md         ← 开发手册（架构与协议）
 ├─ archive/               ← 历史归档（bundle、补丁、版本史、决策）
+│  └─ scripts/refresh-archive.ps1   ← 发版前刷新 bundle + 补丁
 ├─ android/               ← 安卓工程（真正在改的部分）
 │  ├─ app/src/main/java/com/example/carwithin/
 │  ├─ README.md           ← 上游安卓说明（含兼容性表）
@@ -102,15 +103,16 @@ CarWithin（本 App）                       小米 CarWith                仪�
 ## 5. 已验证 / 未验证（请勿混淆）
 
 **已验证（可复现）**
-- 编译通过；56 项单元测试通过；lint 无 error。
+- 编译通过；58 项单元测试通过；lint 无 error。
 - 产物包名/名称/版本正确，可与官方包共存（不同 applicationId）。
-- 1.0.7 补丁可干净应用到上游 `android-v1.0.7` 原始树（`git apply --check` 通过）。
+- `archive/patches/on-1.0.7/` 四个补丁可在原始 `android-v1.0.7` 上依次 `git am`，结果与分支代码一致。
 
 **未验证（下一步的全部工作）**
 - 小米手机上 CarWith 能否被成功拉起并开放端口。
 - CarLife 4.1 握手在 CarWith 4.0.23-20261016 上是否被接受（版本号、HU 设备信息字段）。
 - 出画、触控回传是否正常。
 - 仪表投屏（Wi-Fi Direct + 各 transport）在小米机型上的表现。
+- **本田 NWG150**：热点名已确认同族（`DIRECT-go-`），但 PXC 准入、媒体配置、逐帧拉取全部待实车。
 
 > 上游文档里“Redmi K30 5G 已验证九号 4.3 寸”指的是**投屏侧**（BLE 配对 + 仪表），
 > 那一轮的 CarLife 来源仍是 OPPO Car+，不能当作 CarWith 出画已验证。
@@ -129,6 +131,8 @@ CarWithin（本 App）                       小米 CarWith                仪�
 | 6 | 两个 App 同时投屏，仪表无画面 | 抢同一个 UDP 5012 | 同一时间只运行一个 CarWithin |
 | 7 | `git fetch` 报 `schannel: AcquireCredentialsHandle failed` | 本机 schannel TLS 不可用 | git 加 `-c http.sslBackend=openssl`；curl/Invoke-WebRequest 同样不可用，下载改用 Python（自带 OpenSSL） |
 | 8 | 构建日志出现 `Observed package id 'platforms;android-37.0' in inconsistent location` | SDK 目录里有多余副本 | 删除 `.toolchain/android-sdk/platforms/android-37.0-*` 中非标准目录 |
+| 9 | 扫描不到 `DIRECT-go-*` 仪表 | 仪表只开普通热点，不是 Wi-Fi Direct | 现阶段需手动在系统 Wi-Fi 连接；代码侧下一步补 `WifiNetworkSpecifier` |
+| 10 | 连接日志看不到关键行 | 旧版本只保留 30 条 | 用 versionCode ≥ 6 的包：200 条 + 「复制全部日志」 |
 
 ---
 
@@ -154,8 +158,11 @@ CarWithin（本 App）                       小米 CarWith                仪�
    - 若收到 `matchStatus=0/2`，说明版本被拒，需要按 CarWith 的期望调整。
 3. **握手通过但无画面**：确认是否收到 `VIDEO_INIT_DONE`、`VIDEO_FRAME`（日志会打印视频帧计数）。
 4. **出画后**：验证触控回传（坐标归一化 → 画布像素换算在 `ProjectionService.touch`）。
-5. **再往后**：接入仪表（Wi-Fi Direct）、九号 BLE 配对（需要蓝牙权限）。
-6. 稳定后：更新 `README.md` 兼容性表、把 versionName 提到与上游对齐、考虑向上游提 PR。
+5. **仪表**：先把「动态测试图」投到仪表（不依赖 CarLife），确认仪表链路，再接 CarLife。
+   - 本田 NWG150：仪表停在「手机互联」页 → 当前输出选「本田 NWG150（实验）」→ 扫描 → 连接 → 动态测试图。
+   - 日志里应有 `本田身份：…` → `本田媒体配置：仪表要求 W×H` → 逐帧拉取。
+6. **再往后**：九号 BLE 配对（需要蓝牙权限）、多机型回归。
+7. 稳定后：更新 `README.md` 兼容性表、把 versionName 提到与上游对齐、考虑向上游提 PR。
 
 ---
 

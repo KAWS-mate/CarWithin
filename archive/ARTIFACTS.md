@@ -20,16 +20,24 @@
 校验命令：
 
 ```powershell
-Get-FileHash .toolchain\out\CarWithin-1.0.7-xiaomi.apk -Algorithm SHA256
+Get-FileHash .toolchain\out\CarWithin-1.0.7-xiaomi-honda.apk -Algorithm SHA256
 & .toolchain\android-sdk\build-tools\36.0.0\aapt2.exe dump badging `
-  .toolchain\out\CarWithin-1.0.7-xiaomi.apk | Select-String '^package:|application-label:'
+  .toolchain\out\CarWithin-1.0.7-xiaomi-honda.apk | Select-String '^package:|application-label:'
+```
+
+版本与哈希也可以让刷新脚本直接打印：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File archive\scripts\refresh-archive.ps1
 ```
 
 ## 历史产物
 
 | 产物 | 版本 | 状态 |
 |---|---|---|
-| `CarWithin-1.0.7-xiaomi.apk` | 1.0.7（4） | 小米 CarWith 适配版，已被下一个取代；未保留文件 |
+| `CarWithin-1.0.7-xiaomi-honda.apk`（当前） | 1.0.7（6） | 小米 CarWith + 本田 NWG150 + 诊断增强 |
+| `CarWithin-1.0.7-xiaomi-honda.apk`（前一次构建） | 1.0.7（5） | 首版本田支持，被日志增强版取代；SHA-256 `3B90F04B…` |
+| `CarWithin-1.0.7-xiaomi.apk` | 1.0.7（4） | 小米 CarWith 适配版，已被取代；未保留文件 |
 | `CarWithin-1.0.1-xiaomi.apk` | 1.0.1（3） | 已被 1.0.7 取代，未保留文件；可由 `xiaomi/android-1.0.0` 分支重建 |
 | 官方 `CarWithin-1.0.7` APK | 1.0.7（3） | 上游发布，包名 `com.xmz28.carwithin`，与本项目包共存 |
 

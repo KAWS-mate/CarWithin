@@ -10,16 +10,25 @@ archive/
 ├─ INDEX.md                          ← 本文件：归档用法
 ├─ REFS.md                           分支/标签/提交对照表
 ├─ CHANGELOG.md                      版本变更史（iOS + Android + 本地）
-├─ DECISIONS.md                      决策记录（ADR-001 ~ ADR-009）
+├─ DECISIONS.md                      决策记录（ADR-001 ~ ADR-010）
 ├─ DOCS-INDEX.md                     全仓库文档地图
 ├─ ARTIFACTS.md                      构建产物、校验值、重建方法
+├─ scripts/
+│  └─ refresh-archive.ps1            刷新 bundle + 补丁 + MANIFEST
 ├─ history/
 │  ├─ README.md                      如何重建历史 bundle
 │  └─ carwithin-history.bundle       完整 git 历史（生成物，不纳入版本库）
 └─ patches/
-   ├─ 0001-xiaomi-carwith-on-1.0.0.patch   小米适配（基于 android-v1.0.0）
-   ├─ 0001-xiaomi-carwith-on-1.0.7.patch   小米适配（基于 android-v1.0.7）
-   └─ 0002-xiaomi-versioncode-4.patch      versionCode 4 的独立提交
+   ├─ README.md                      补丁序列说明
+   ├─ on-1.0.0/                      小米适配第一版（历史保留）
+   │  ├─ 0001-9722ee1.patch
+   │  └─ MANIFEST.md
+   └─ on-1.0.7/                      当前主线
+      ├─ 0001-6dfa927.patch         小米 CarWith 适配
+      ├─ 0002-c837e51.patch         versionCode 4
+      ├─ 0003-d25e629.patch         本田 NWG150（PXC）
+      ├─ 0004-d6513de.patch         诊断增强（日志 200 条）
+      └─ MANIFEST.md
 ```
 
 ## 归档原则
@@ -80,31 +89,35 @@ git diff android-v1.0.0 android-v1.0.7 -- android/        # 两个版本之间�
 
 ## 三、重放本地改动
 
-补丁来自 `git format-patch`，保留提交信息，可直接 `git am`：
+补丁来自 `git format-patch`，保留提交信息，可直接 `git am`。权威清单见
+`patches/on-1.0.7/MANIFEST.md`（序号、哈希、标题、规模）：
 
 ```powershell
 git checkout -b try-xiaomi android-v1.0.7
-git am archive\patches\0001-xiaomi-carwith-on-1.0.7.patch
-git am archive\patches\0002-xiaomi-versioncode-4.patch
+git am archive\patches\on-1.0.7\0001-6dfa927.patch
+git am archive\patches\on-1.0.7\0002-c837e51.patch
+git am archive\patches\on-1.0.7\0003-d25e629.patch
+git am archive\patches\on-1.0.7\0004-d6513de.patch
 ```
 
 只检查能否干净应用：
 
 ```powershell
-git apply --check archive\patches\0001-xiaomi-carwith-on-1.0.7.patch
+git apply --check archive\patches\on-1.0.7\0001-6dfa927.patch
 ```
 
-> 已验证：`0001-xiaomi-carwith-on-1.0.7.patch` 可干净应用到 `android-v1.0.7` 原始树。
+> 已验证：整套四个补丁可在原始 `android-v1.0.7` 上依次应用，结果与
+> `xiaomi/android-1.0.7` 的代码差异一致（2026-12-02）。
 
 ## 四、补丁内容边界
 
-补丁只含**代码与配置**改动，不含：
+补丁只含 `android/` 下的**代码与配置**改动，不含：
 
-- `archive/`、`HANDOVER.md`、`DEVELOPMENT.md`（归档文档本身）；
+- `archive/`、`HANDOVER.md`、`DEVELOPMENT.md`（文档通过 git 历史归档）；
 - 工具链与构建产物；
 - 任何通信凭据。
 
-涉及文件（9 个）：
+当前 `on-1.0.7` 系列涵盖（截至 `d6513de`）：
 
 ```text
 android/README.md
@@ -112,15 +125,28 @@ android/app/build.gradle.kts
 android/app/src/main/AndroidManifest.xml
 android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
 android/app/src/main/java/com/example/carwithin/CarLifeHost.java          （新增）
+android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
+android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
 android/app/src/main/java/com/example/carwithin/MainActivity.kt
+android/app/src/main/java/com/example/carwithin/MirrorSession.java
 android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+android/app/src/main/java/com/example/carwithin/StreamProfile.java
 android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+android/app/src/main/java/com/example/carwithin/TailingConnection.java
 android/app/src/main/res/values/strings.xml
+android/app/src/test/java/com/example/carwithin/ProfileTest.java
 ```
 
 ## 五、维护约定
 
 - 新增决策 → 追加 `DECISIONS.md` 编号，不修改历史条目。
 - 新增版本 → 在 `CHANGELOG.md` 对应小节追加，并更新 `REFS.md`。
-- 每次发版 → 重新生成 bundle（`git bundle create ... --all`）并更新 `ARTIFACTS.md` 的 SHA-256。
+- **发版前跑一次刷新脚本**（重建 bundle 与补丁、生成 MANIFEST、打印版本与 SHA-256）：
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File archive\scripts\refresh-archive.ps1
+  ```
+
+  然后按脚本提示手工更新 `REFS.md` / `CHANGELOG.md` / `ARTIFACTS.md`，最后
+  `git add archive && git commit -m "归档：刷新历史与补丁"`。
 - 补充文档 → 同步登记到 `DOCS-INDEX.md`，避免“有文件但没人知道”。

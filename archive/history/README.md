@@ -30,4 +30,5 @@ git clone archive\history\carwithin-history.bundle CarWithin-restored
 
 | 生成时间 | 包含 | 备注 |
 |---|---|---|
-| 2026-12-02 | 全部分支与标签（`v0.2` … `v1.0.7`、`android-v1.0.0`、`android-v1.0.7`、两个 `xiaomi/*` 本地分支） | 首次归档，约 2.9 MB |
+| 2026-12-02（初次） | 全部分支与标签（`v0.2` … `v1.0.7`、`android-v1.0.0`、`android-v1.0.7`、`xiaomi/*`） | 约 2.9 MB |
+| 2026-12-02（本田 + 诊断增强后） | 同上，追加 `d25e629` 本田 NWG150、`d6513de` 诊断增强 | 约 2.9 MB，脚本生成 |

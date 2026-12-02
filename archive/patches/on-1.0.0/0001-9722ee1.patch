@@ -1,21 +1,21 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 9722ee1cb88f24262816aec0562bb65558cbb39d Mon Sep 17 00:00:00 2001
 From: CarWithin local <local@example.invalid>
 Date: Wed, 2 Dec 2026 09:49:22 +0800
-Subject: [PATCH 1/2] =?UTF-8?q?=E9=80=82=E9=85=8D=E5=B0=8F=E7=B1=B3=20CarW?=
- =?UTF-8?q?ith=EF=BC=9A=E5=85=A5=E5=8F=A3=E8=AF=86=E5=88=AB=E3=80=81CarLif?=
- =?UTF-8?q?e=204.1=20=E5=8D=8F=E5=95=86=E3=80=81=E7=8B=AC=E7=AB=8B?=
- =?UTF-8?q?=E5=AE=89=E8=A3=85=E5=8C=85?=
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=E5=B0=8F=E7=B1=B3=20CarWith?=
+ =?UTF-8?q?=EF=BC=9A=E5=85=A5=E5=8F=A3=E8=AF=86=E5=88=AB=E3=80=81CarLife?=
+ =?UTF-8?q?=204.1=20=E5=8D=8F=E5=95=86=E3=80=81=E7=8B=AC=E7=AB=8B=E5=AE=89?=
+ =?UTF-8?q?=E8=A3=85=E5=8C=85?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 ---
  android/README.md                             |   3 +-
- android/app/build.gradle.kts                  |   6 +-
+ android/app/build.gradle.kts                  |  10 +-
  android/app/src/main/AndroidManifest.xml      |   8 +-
  .../com/example/carwithin/AndroidUpdates.kt   |   7 +
  .../com/example/carwithin/CarLifeHost.java    | 189 ++++++++++++++++++
- .../com/example/carwithin/MainActivity.kt     |  35 ++--
+ .../com/example/carwithin/MainActivity.kt     |  31 ++-
  .../example/carwithin/ProjectionService.kt    |   1 +
  .../carwithin/vendor/carlife/CarLifeLink.java | 162 +++++++++++++--
  android/app/src/main/res/values/strings.xml   |   4 +-
@@ -23,7 +23,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 android/app/src/main/java/com/example/carwithin/CarLifeHost.java
 
 diff --git a/android/README.md b/android/README.md
-index 2c54beb..1c4794c 100644
+index f951adf..344a9ad 100644
 --- a/android/README.md
 +++ b/android/README.md
 @@ -6,7 +6,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手
@@ -35,19 +35,19 @@ index 2c54beb..1c4794c 100644
  
  ## 开始使用
  
-@@ -31,6 +31,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手
+@@ -22,6 +22,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手
  | 设备或功能 | 验证范围 |
  |---|---|
  | OPPO PHB110，Android 16 | 已验证本机 CarLife 出画与触控 |
 +| 小米 CarWith 4.0.23-20261016（HyperOS） | 已适配入口、CarLife 4.1 协商与通道开放顺序，待真机验证 |
  | 九号 KZ110 5 寸 | 已验证 OPPO 同机 CarLife 到仪表出画 |
- | 九号 4.3 寸 | Redmi K30 5G（Android 13）已验证 BLE 配对、自动唤醒导航和 CarLife 投屏 |
- | 九号 7 寸 | 实验模式，待对应仪表验证 |
+ | 九号 7 寸、九号 4.3 寸 | 实验模式，待对应仪表验证 |
+ | 台铃 4.3 寸、极核 6.2 寸 | 已接入协议预设，待 CarWithin 真机验证 |
 diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
-index 00c6ecf..0cf4af4 100644
+index c14ded7..b0720c3 100644
 --- a/android/app/build.gradle.kts
 +++ b/android/app/build.gradle.kts
-@@ -10,12 +10,16 @@ android {
+@@ -10,11 +10,15 @@ android {
      }
  
      defaultConfig {
@@ -57,19 +57,20 @@ index 00c6ecf..0cf4af4 100644
 +        applicationId = "com.xmz28.carwithin.xiaomi"
          minSdk = 26
          targetSdk = 36
-         versionCode = 3
-         versionName = "1.0.7"
- 
-+        buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+-        versionCode = 2
+-        versionName = "1.0.0"
++        versionCode = 3
++        versionName = "1.0.1"
 +
++        buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
          testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
      }
- 
 diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
-index db6a0cf..3ffe00b 100644
+index 2027f29..9c3f0cc 100644
 --- a/android/app/src/main/AndroidManifest.xml
 +++ b/android/app/src/main/AndroidManifest.xml
-@@ -17,9 +17,14 @@
+@@ -12,9 +12,14 @@
      <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
      <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
      <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
@@ -84,7 +85,7 @@ index db6a0cf..3ffe00b 100644
      </queries>
  
      <application
-@@ -27,7 +32,7 @@
+@@ -22,7 +27,7 @@
          android:dataExtractionRules="@xml/data_extraction_rules"
          android:fullBackupContent="@xml/backup_rules"
          android:icon="@mipmap/ic_launcher"
@@ -93,7 +94,7 @@ index db6a0cf..3ffe00b 100644
          android:roundIcon="@mipmap/ic_launcher_round"
          android:supportsRtl="true"
          android:theme="@style/Theme.CarWithin">
-@@ -41,7 +46,6 @@
+@@ -36,7 +41,6 @@
          <activity
              android:name=".MainActivity"
              android:exported="true"
@@ -102,10 +103,10 @@ index db6a0cf..3ffe00b 100644
              android:windowSoftInputMode="adjustResize">
              <intent-filter>
 diff --git a/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt b/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
-index 41d5c48..02b9524 100644
+index 802daf1..6ab9068 100644
 --- a/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
 +++ b/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
-@@ -20,6 +20,12 @@ internal object AndroidUpdates {
+@@ -19,6 +19,12 @@ internal object AndroidUpdates {
      private val safeApk = Regex("[a-zA-Z0-9._-]+\\.apk")
      private val digest = Regex("[a-fA-F0-9]{64}")
  
@@ -118,7 +119,7 @@ index 41d5c48..02b9524 100644
      data class Release(val tag: String, val name: String, val notes: String) {
          val url get() = "$REPO/releases/tag/$tag"
      }
-@@ -36,6 +42,7 @@ internal object AndroidUpdates {
+@@ -35,6 +41,7 @@ internal object AndroidUpdates {
      private data class Candidate(val release: Release, val assets: JSONArray, val published: String)
  
      fun isDue(context: Context): Boolean {
@@ -322,11 +323,11 @@ index 0000000..c6ab92d
 +    }
 +}
 diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
-index 2015a4e..875edbb 100644
+index dd1dd14..5739e8c 100644
 --- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
 +++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
-@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
-     private var wifiPermissionDenied by mutableStateOf(false)
+@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
+     private var projection by mutableStateOf<ProjectionService?>(null)
      private var bound = false
      private var resumed by mutableStateOf(false)
 +    /** Which ROM car-link app this phone exposes (OPPO Car+ / Xiaomi CarWith / generic). */
@@ -334,7 +335,7 @@ index 2015a4e..875edbb 100644
      private val connection = object : ServiceConnection {
          override fun onServiceConnected(name: ComponentName, binder: IBinder) {
              projection = (binder as ProjectionService.LocalBinder).service
-@@ -212,6 +214,15 @@ class MainActivity : ComponentActivity() {
+@@ -160,6 +162,15 @@ class MainActivity : ComponentActivity() {
          val idle = service != null && !state.carLifeRunning && !state.outputRunning && !state.connecting
          fun check(manual: Boolean) {
              if (checking) return
@@ -350,45 +351,27 @@ index 2015a4e..875edbb 100644
              checking = true
              lifecycleScope.launch {
                  try {
-@@ -447,6 +458,10 @@ class MainActivity : ComponentActivity() {
-                                         Setting(Icons.AutoMirrored.Outlined.ArrowForward, Blue, "仅连接 CarLife", enabled = !state.carLifeRunning && service != null) {
-                                             service?.startCarLife()
-                                         }
-+                                        Rule()
-+                                        Setting(Icons.Outlined.Build, Indigo, "车联入口诊断", carHost.label()) {
-+                                            service?.record(carHost.diagnose(this@MainActivity))
-+                                        }
+@@ -366,6 +377,10 @@ class MainActivity : ComponentActivity() {
+                                     Setting(Icons.AutoMirrored.Outlined.ArrowForward, Blue, "仅连接 CarLife", enabled = !state.carLifeRunning && service != null) {
+                                         service?.startCarLife()
                                      }
-                                     Group("连接日志") {
-                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
-@@ -531,7 +546,7 @@ class MainActivity : ComponentActivity() {
-         service: ProjectionService, state: ProjectionState, showOutput: () -> Unit, fullScreen: () -> Unit, showLiveSurface: Boolean,
-     ) {
-         val colors = MaterialTheme.colorScheme
--        val carPlusAvailable = remember { packageManager.getLaunchIntentForPackage("com.oplus.ocar") != null }
-+        val hostAvailable = remember { carHost.packageName() != null }
-         Group {
-             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-@@ -539,7 +554,7 @@ class MainActivity : ComponentActivity() {
-                         modifier = Modifier.size(32.dp))
++                                    Rule()
++                                    Setting(Icons.Outlined.Build, Indigo, "车联入口诊断", carHost.label()) {
++                                        service?.record(carHost.diagnose(this@MainActivity))
++                                    }
+                                 }
+                                 Group("连接日志") {
+                                     if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
+@@ -451,7 +466,7 @@ class MainActivity : ComponentActivity() {
+                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                      Column(Modifier.weight(1f)) {
-                         Text("本机 CarLife", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
--                        Text("版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
-+                        Text("${carHost.label()} · 版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
-                             color = colors.onSurfaceVariant)
+                         Text("本机 CarLife", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+-                        Text("OPPO Car+", color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        Text(carHost.label(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                             style = MaterialTheme.typography.bodySmall)
                      }
                      if (state.carLifeRunning) TextButton(onClick = fullScreen) { Text("全屏") }
-@@ -554,7 +569,7 @@ class MainActivity : ComponentActivity() {
-                         Text(
-                             when {
-                                 state.carLifeRunning -> state.source
--                                carPlusAvailable -> "准备就绪"
-+                                hostAvailable -> "准备就绪"
-                                 else -> "需要兼容车联组件"
-                             },
-                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-@@ -567,7 +582,7 @@ class MainActivity : ComponentActivity() {
+@@ -474,7 +489,7 @@ class MainActivity : ComponentActivity() {
                          if (state.carLifeRunning) service.stopCarLife()
                          else {
                              service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission())
@@ -396,8 +379,8 @@ index 2015a4e..875edbb 100644
 +                            openCarLink(this@MainActivity, service)
                          }
                      },
-                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-@@ -753,15 +768,11 @@ class MainActivity : ComponentActivity() {
+                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+@@ -572,15 +587,11 @@ class MainActivity : ComponentActivity() {
          super.onDestroy()
      }
  
@@ -418,10 +401,10 @@ index 2015a4e..875edbb 100644
      }
  }
 diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
-index 3982d5b..2382d9f 100644
+index df91b7b..0f048ff 100644
 --- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
 +++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
-@@ -405,6 +405,7 @@ class ProjectionService : Service() {
+@@ -315,6 +315,7 @@ class ProjectionService : Service() {
  
      private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
          val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)

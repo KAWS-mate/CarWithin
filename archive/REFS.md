@@ -38,11 +38,16 @@
 
 ### `xiaomi/android-1.0.7` 的提交
 
-| 提交 | 说明 |
-|---|---|
-| `6dfa927` | 适配小米 CarWith：入口识别、CarLife 4.1 协商、独立安装包（cherry-pick 自 `9722ee1`，解决 2 处冲突） |
-| `c837e51` | 独立安装版改用 versionCode 4，避免与已装的 1.0.1 同号 |
-| 归档提交 | 新增 `archive/`、`HANDOVER.md`、`DEVELOPMENT.md`（本次归档） |
+| 提交 | 日期 | 说明 |
+|---|---|---|
+| `6dfa927` | 12-02 | 适配小米 CarWith：入口识别、CarLife 4.1 协商、独立安装包（cherry-pick 自 `9722ee1`，解决 2 处冲突） |
+| `c837e51` | 12-02 | 独立安装版改用 versionCode 4，避免与已装的 1.0.1 同号 |
+| `723c983` | 12-02 | 归档：新增 `archive/`、`HANDOVER.md`、`DEVELOPMENT.md`（文档提交，不产生补丁） |
+| `d25e629` | 12-02 | 新增本田 NWG150（亿连 PXC）实验支持：`HONDA_TCP`、仪表自适应画布、SWITCH_FRONT 补发 |
+| `d6513de` | 12-02 | 诊断增强：连接日志 200 条 + 时间戳 + 一键复制 |
+
+> 之后的归档提交会在本表追加；补丁序列由 `archive/scripts/refresh-archive.ps1` 重新生成，
+> 以 `archive/patches/on-1.0.7/MANIFEST.md` 为准（内含提交哈希与规模）。
 
 ## 复现分支关系
 
@@ -54,7 +59,11 @@ v1.0.6 (1c0a6ef)
             └─ v1.0.7 (856a1a5)             ← iOS 1.0.7 / build 19
                  └─ 7a871cf 发布 CarWithin 安卓 1.0.7
                       └─ android-v1.0.7     ← 安卓 1.0.7
-                           └─ xiaomi/android-1.0.7 (c837e51)  [本地, 当前]
+                           ├─ 6dfa927 小米适配
+                           ├─ c837e51 versionCode 4
+                           ├─ 723c983 归档文档
+                           ├─ d25e629 本田 NWG150
+                           └─ d6513de 诊断增强      ← xiaomi/android-1.0.7 当前
 ```
 
 三个上游标签共享一条线性历史；本地两个分支各自从对应上游标签派生，未回推上游。

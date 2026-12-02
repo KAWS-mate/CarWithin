@@ -1,0 +1,25 @@
+﻿# 补丁清单 · on-1.0.7
+
+> 由 `archive/scripts/refresh-archive.ps1` 自动生成。编号与哈希来自 git，请勿手工改。
+
+基线：`android-v1.0.7`　当前分支：`xiaomi/android-1.0.7`　生成于 `d6513de`
+
+| 序号 | 提交 | 说明 | 规模 |
+|---|---|---|---|
+| 0001 | `6dfa927` | 适配小米 CarWith：入口识别、CarLife 4.1 协商、独立安装包 | 9 files changed, 379 insertions(+), 36 deletions(-) |
+| 0002 | `c837e51` | 独立安装版改用 versionCode 4，避免与已装的 1.0.1 同号 | 1 file changed, 3 insertions(+), 1 deletion(-) |
+| 0003 | `d25e629` | 新增本田 NWG150（亿连 PXC）实验支持：HONDA_TCP 传输、仪表自适应画布、SWITCH_FRONT 补发 | 11 files changed, 191 insertions(+), 33 deletions(-) |
+| 0004 | `d6513de` | 诊断增强：连接日志 200 条 + 时间戳 + 一键复制 | 5 files changed, 19 insertions(+), 5 deletions(-) |
+
+## 重放
+
+```powershell
+git checkout -b replay android-v1.0.7
+git am archive/patches/on-1.0.7/0001-6dfa927.patch
+git am archive/patches/on-1.0.7/0002-c837e51.patch
+git am archive/patches/on-1.0.7/0003-d25e629.patch
+git am archive/patches/on-1.0.7/0004-d6513de.patch
+```
+
+补丁只包含 `android/` 下的代码与配置；`archive/`、`HANDOVER.md`、`DEVELOPMENT.md` 通过 git 历史归档，不重放。
+
