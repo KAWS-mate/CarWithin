@@ -15,9 +15,10 @@ android {
         applicationId = "com.xmz28.carwithin.xiaomi"
         minSdk = 26
         targetSdk = 36
-        // versionCode 8: Honda P2P device names drop the "DIRECT-go-" prefix (field: NWG150-C885B9).
-        versionCode = 8
-        versionName = "1.0.7"
+        // Local build numbering: every build bumps versionCode and appends it as the fourth
+        // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+        versionCode = 9
+        versionName = "1.0.7.9"
 
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
 

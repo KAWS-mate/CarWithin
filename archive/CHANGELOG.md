@@ -91,6 +91,9 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   未匹配当前型号的置灰并标注；新增「直连当前 Wi-Fi 网关」，在仪表只开普通热点时绕过 Wi-Fi Direct。versionCode 7。
 - **按实车日志修正本田设备名**：NWG150 的 Wi-Fi Direct 设备名是 `NWG150-C885B9`（无 `DIRECT-go-` 前缀，
   那是热点 SSID），`hondaCandidate` 增加该形态。versionCode 8。
+- **版本编号规则（2026-12-02 起）**：每出一版 `versionCode` +1，`versionName` 追加第四位且与
+  `versionCode` 同值（`1.0.7` → `1.0.7.9`）。工具：`android/tools/bump-version.ps1`。
+  本版为 `versionName 1.0.7.9 / versionCode 9`。
 - 验证状态：**小米 CarWith 4.1 握手已在真机走通**（七通道、加密、画布、首帧均成功，2026-12-02 日志）；
   本田仪表：P2P 能被发现（`NWG150-C885B9`），连接与 PXC 准入仍待验证。
 

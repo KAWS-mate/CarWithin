@@ -327,7 +327,23 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
 
 - 包名：`android/app/build.gradle.kts` 的 `applicationId`（`namespace` 不用动）。
 - 应用名：`res/values/strings.xml` 的 `app_name_variant`。
-- 版本：同文件 `versionCode` / `versionName`；改完同步 `archive/ARTIFACTS.md`。
+- **版本（2026-12-02 起固定规则）**：每出一版，`versionCode` +1，`versionName` 在三位基线上
+  追加第四位，且**第四位等于 versionCode**：
+
+  ```text
+  1.0.7        versionCode 8   ← 旧规则（第四位未启用）
+  1.0.7.9      versionCode 9
+  1.0.7.10     versionCode 10
+  ```
+
+  用脚本改，不要手写：
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1
+  ```
+
+  这样「关于」页显示的 `1.0.7.N` 就是安装编号，出问题时让用户报版本一目了然。
+  改完仍需同步 `archive/ARTIFACTS.md`（版本号 + SHA-256）。
 
 ### 9.4 加新宿主（新 ROM）
 
