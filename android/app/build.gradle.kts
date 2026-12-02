@@ -15,7 +15,9 @@ android {
         applicationId = "com.xmz28.carwithin.xiaomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
+        // versionCode 4: this variant already shipped a 1.0.1 build as code 3, so keep the
+        // install path an upgrade rather than a same-code reinstall.
+        versionCode = 4
         versionName = "1.0.7"
 
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
