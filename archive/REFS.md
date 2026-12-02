@@ -45,6 +45,7 @@
 | `723c983` | 12-02 | 归档：新增 `archive/`、`HANDOVER.md`、`DEVELOPMENT.md`（文档提交，不产生补丁） |
 | `d25e629` | 12-02 | 新增本田 NWG150（亿连 PXC）实验支持：`HONDA_TCP`、仪表自适应画布、SWITCH_FRONT 补发 |
 | `d6513de` | 12-02 | 诊断增强：连接日志 200 条 + 时间戳 + 一键复制 |
+| `1060b95` `e75f2b5` | 12-02 | 归档刷新：补丁序列与 MANIFEST、新增刷新脚本（文档提交，不产生补丁） |
 
 > 之后的归档提交会在本表追加；补丁序列由 `archive/scripts/refresh-archive.ps1` 重新生成，
 > 以 `archive/patches/on-1.0.7/MANIFEST.md` 为准（内含提交哈希与规模）。

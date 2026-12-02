@@ -8,8 +8,10 @@
 | `on-1.0.0/` | `android-v1.0.0` | 小米 CarWith 适配的第一版（历史保留，不再更新） |
 | `on-1.0.7/` | `android-v1.0.7` | 当前主线：小米适配 → versionCode → 本田 NWG150 → 诊断增强 |
 
-每个目录里的 `MANIFEST.md` 是**权威清单**（序号、提交哈希、标题、规模、重放命令），
-由 `archive/scripts/refresh-archive.ps1` 自动生成，不要手改。
+每个目录里的 `MANIFEST.md` 是**权威清单**（序号、提交哈希、标题、规模、重放命令）。
+
+- `on-1.0.7/MANIFEST.md` 由 `archive/scripts/refresh-archive.ps1` 自动生成，不要手改；
+- `on-1.0.0/MANIFEST.md` 是历史冻结文件，脚本不会重写它。
 
 文件名规则：`NNNN-<7 位提交哈希>.patch`，例如 `0003-d25e629.patch`。
 
