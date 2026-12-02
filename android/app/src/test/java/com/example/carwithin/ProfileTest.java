@@ -67,6 +67,9 @@ public class ProfileTest {
         assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-NWG150-C885B9"));
         assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-SDH-A1B2C3"));
         assertTrue(DeviceCatalog.hondaCandidate("DIRECT-LA-123456"));
+        // Field observation: the Wi-Fi Direct device name drops the SSID prefix.
+        assertTrue(DeviceCatalog.hondaCandidate("NWG150-C885B9"));
+        assertFalse(DeviceCatalog.hondaCandidate("direct"));
         assertFalse(DeviceCatalog.hondaCandidate("DIRECT-9c4hTest"));
         assertFalse(DeviceCatalog.hondaCandidate("ZEEHO-ABC123"));
     }
