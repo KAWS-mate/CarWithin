@@ -94,6 +94,9 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
 - **版本编号规则（2026-12-02 起）**：每出一版 `versionCode` +1，`versionName` 追加第四位且与
   `versionCode` 同值（`1.0.7` → `1.0.7.9`）。工具：`android/tools/bump-version.ps1`。
   本版为 `versionName 1.0.7.9 / versionCode 9`。
+- **P2P 组网失败诊断**：连接请求参数（WPS/groupOwnerIntent）写入日志；失败原因码翻译为文字；
+  P2P 设备行附状态（可用/不可用/已连接）；组网超时提示改为引导「手动加入热点 + 直连网关」；
+  扫描时若手机已连仪表热点，直接报出网关地址。`versionName 1.0.7.10 / versionCode 10`。
 - 验证状态：**小米 CarWith 4.1 握手已在真机走通**（七通道、加密、画布、首帧均成功，2026-12-02 日志）；
   本田仪表：P2P 能被发现（`NWG150-C885B9`），连接与 PXC 准入仍待验证。
 

@@ -114,7 +114,13 @@ class ProjectionService : Service() {
         return START_NOT_STICKY
     }
 
-    internal fun scan() = p2p.scan()
+    internal fun scan() {
+        // If the phone is already on the dash's own hotspot, say so: that path needs no Wi-Fi Direct.
+        directRoute()?.let { said ->
+            record("当前 Wi-Fi 网关 ${said.remote().hostAddress}（${said.iface()}），可直接用「直连当前 Wi-Fi 网关」")
+        }
+        p2p.scan()
+    }
 
     /** IPv4 gateway of the Wi-Fi the phone is currently joined to, or null. */
     internal fun wifiGateway(): String? = directRoute()?.remote()?.hostAddress
@@ -156,7 +162,7 @@ class ProjectionService : Service() {
             it.copy(connected = true, connecting = false,
                 connection = "直连仪表 " + (next.remote().hostAddress ?: ""))
         }
-        record("直连仪表 ${next.remote().hostAddress}（${next.iface()}）")
+        record("直连仪表 ${next.remote().hostAddress}（${next.iface()}，本机 ${next.local().hostAddress}）")
         if (source != null) startOutput(false)
         return true
     }

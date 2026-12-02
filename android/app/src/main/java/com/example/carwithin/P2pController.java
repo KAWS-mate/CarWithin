@@ -88,7 +88,7 @@ public final class P2pController {
             // Log the raw discovery result: the P2P device name is often not the hotspot SSID,
             // so an empty instrument list has to be distinguished from an empty discovery.
             String summary="";
-            for(WifiP2pDevice device:list.getDeviceList()) summary+=device.deviceName+" ["+device.deviceAddress+"] ";
+            for(WifiP2pDevice device:list.getDeviceList()) summary+=device.deviceName+" ["+device.deviceAddress+"/"+statusName(device.status)+"] ";
             if(!summary.equals(lastPeerSummary)) {
                 lastPeerSummary=summary;
                 listener.log(summary.isEmpty()?"P2P 未发现任何设备":("P2P 发现 "+list.getDeviceList().size()+" 台："+summary.trim()));
@@ -123,7 +123,7 @@ public final class P2pController {
         });
         main.postDelayed(()->{
             if(!current(gen) || !connecting)return;
-            fail("P2P 连接超时，请检查仪表投屏模式后重试");
+            fail("P2P 组网超时：若仪表只接受热点连接，请先在系统 WiFi 加入仪表热点，返回后再点「直连当前 Wi-Fi 网关」");
             if(ready())manager.cancelConnect(channel,null);
         },30000);
     }
@@ -152,6 +152,7 @@ public final class P2pController {
         config.deviceAddress=address;
         config.wps.setup=WpsInfo.PBC;
         config.groupOwnerIntent=0;
+        listener.log("P2P 连接请求："+target.name()+" "+address+"，WPS=PBC，groupOwnerIntent=0");
         updateStatus("正在连接 "+target.name()+"，请留意系统提示");
         manager.connect(channel,config,action("连接请求",()->{
             awaitingGroup=true;
@@ -232,8 +233,29 @@ public final class P2pController {
     private WifiP2pManager.ActionListener action(String name,Runnable success,int gen) {
         return new WifiP2pManager.ActionListener() {
             @Override public void onSuccess(){if(current(gen))success.run();}
-            @Override public void onFailure(int reason){if(current(gen))fail(name+"失败（"+reason+"），请检查 Wi-Fi 和仪表状态");}
+            @Override public void onFailure(int reason){if(current(gen))fail(name+"失败："+reasonName(reason)+"，请检查 Wi-Fi 和仪表状态");}
         };
+    }
+    /** Names for the WifiP2pManager reason codes, which are otherwise bare numbers in the log. */
+    private static String reasonName(int reason) {
+        switch(reason) {
+            case WifiP2pManager.ERROR: return "内部错误(0)";
+            case WifiP2pManager.P2P_UNSUPPORTED: return "设备不支持 P2P(1)";
+            case WifiP2pManager.BUSY: return "系统繁忙(2)";
+            case WifiP2pManager.NO_SERVICE_REQUESTS: return "无服务请求(3)";
+            default: return "未知原因("+reason+")";
+        }
+    }
+    /** WifiP2pDevice status, useful when a peer is listed but refuses to negotiate. */
+    private static String statusName(int status) {
+        switch(status) {
+            case WifiP2pDevice.CONNECTED: return "已连接";
+            case WifiP2pDevice.INVITED: return "已邀请";
+            case WifiP2pDevice.FAILED: return "失败";
+            case WifiP2pDevice.AVAILABLE: return "可用";
+            case WifiP2pDevice.UNAVAILABLE: return "不可用";
+            default: return "状态"+status;
+        }
     }
     private void invalidate(){verification++;route=null;listener.route(null);}
     public void disconnect() {
