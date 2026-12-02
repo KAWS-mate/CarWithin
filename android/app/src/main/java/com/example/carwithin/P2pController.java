@@ -32,6 +32,8 @@ public final class P2pController {
     private boolean closed, connecting, awaitingGroup;
     /** Last peer list we pushed to the log, so discovery does not spam one line per refresh. */
     private String lastPeerSummary = "";
+    /** Optional WPA2 credentials for joining a dash group without WPS negotiation. */
+    private String joinSsid, joinPass;
     private final BroadcastReceiver receiver=new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a=i.getAction();
@@ -99,8 +101,21 @@ public final class P2pController {
     }
 
     public void connect(Target wanted, boolean automatic) {
+        connect(wanted, automatic, null, null);
+    }
+
+    /**
+     * @param joinSsid   when set together with a passphrase, join the group with known credentials
+     *                   instead of running WPS negotiation. Embedded dashboards often expose a
+     *                   WPA2 group with a fixed passphrase (printed in their QR code) and do not
+     *                   accept WPS PBC, which is what makes the plain PBC attempt time out.
+     * @param joinPass   WPA2 passphrase, 8–63 characters.
+     */
+    public void connect(Target wanted, boolean automatic, String joinSsid, String joinPass) {
         if(!ready() || connecting)return;
         if(route!=null && route.target().equals(wanted))return;
+        this.joinSsid=joinSsid;
+        this.joinPass=joinPass;
         int gen=++generation;
         target=wanted;
         invalidate();
@@ -148,11 +163,35 @@ public final class P2pController {
     }
 
     private void startConnect(int gen, String address) {
-        WifiP2pConfig config=new WifiP2pConfig();
-        config.deviceAddress=address;
-        config.wps.setup=WpsInfo.PBC;
-        config.groupOwnerIntent=0;
-        listener.log("P2P 连接请求："+target.name()+" "+address+"，WPS=PBC，groupOwnerIntent=0");
+        WifiP2pConfig config;
+        if(Build.VERSION.SDK_INT>=29 && joinSsid!=null && !joinSsid.isEmpty()
+                && joinPass!=null && joinPass.length()>=8 && joinPass.length()<=63) {
+            // Builder is the public way to set SSID/passphrase (the fields are not public API);
+            // the device address is then assigned on the built object. Fall back to WPS if the
+            // platform refuses this combination.
+            config=null;
+            try {
+                WifiP2pConfig joined=new WifiP2pConfig.Builder()
+                        .setNetworkName(joinSsid)
+                        .setPassphrase(joinPass)
+                        .build();
+                joined.deviceAddress=address;
+                config=joined;
+                listener.log("P2P 加入请求：SSID="+joinSsid+"（凭据方式，跳过 WPS 协商）");
+            } catch(Throwable refused) {
+                config=null;
+                listener.log("P2P 凭据加入不可用（"+refused.getClass().getSimpleName()+"），回退 WPS PBC");
+            }
+        } else {
+            config=null;
+        }
+        if(config==null) {
+            config=new WifiP2pConfig();
+            config.deviceAddress=address;
+            config.wps.setup=WpsInfo.PBC;
+            config.groupOwnerIntent=0;
+            listener.log("P2P 连接请求："+target.name()+" "+address+"，WPS=PBC，groupOwnerIntent=0");
+        }
         updateStatus("正在连接 "+target.name()+"，请留意系统提示");
         manager.connect(channel,config,action("连接请求",()->{
             awaitingGroup=true;

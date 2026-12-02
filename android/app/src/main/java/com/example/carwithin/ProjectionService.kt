@@ -176,11 +176,38 @@ class ProjectionService : Service() {
     internal fun connect(device: WifiP2pDevice) {
         if (!state.value.model.matches(device.deviceName)) return
         runCatching { Target(device.deviceName.orEmpty(), device.deviceAddress.orEmpty()) }
-            .onSuccess {
-                if (needsVehicleNavigation && vehicleNavigationReady) pendingVehicleTarget = it
-                p2p.connect(it, false)
+            .onSuccess { target ->
+                if (needsVehicleNavigation && vehicleNavigationReady) pendingVehicleTarget = target
+                // Honda dashes publish a WPA2 group instead of accepting WPS; join with credentials.
+                if (state.value.model == InstrumentModel.HONDA_NWG150) {
+                    p2p.connect(target, false, hotspotSsid(target.name()), hotspotPassword())
+                } else {
+                    p2p.connect(target, false)
+                }
             }
             .onFailure { record("设备缺少完整名称或地址") }
+    }
+
+    /** Hotspot SSID: user override, else the Honda naming convention DIRECT-go-&lt;device&gt;. */
+    private fun hotspotSsid(deviceName: String): String =
+        settings.getString("hotspot_ssid", null)?.takeIf { it.isNotBlank() }
+            ?: ("DIRECT-go-" + deviceName)
+
+    /** Group passphrase: user override, else the documented Honda default. */
+    private fun hotspotPassword(): String =
+        settings.getString("hotspot_pass", null)?.takeIf { it.length in 8..63 } ?: "12345678"
+
+    /** Saved hotspot override; empty means "derive from the device name / use the default passphrase". */
+    internal fun hotspotSsidSetting(): String = settings.getString("hotspot_ssid", null).orEmpty()
+
+    internal fun hotspotPasswordSetting(): String = settings.getString("hotspot_pass", null).orEmpty()
+
+    internal fun setHotspot(ssid: String?, pass: String?) {
+        settings.edit()
+            .putString("hotspot_ssid", ssid?.trim().orEmpty())
+            .putString("hotspot_pass", pass?.trim().orEmpty())
+            .apply()
+        record("仪表热点：SSID=${ssid?.trim().orEmpty().ifBlank { "自动（DIRECT-go-<设备名>）" }}，密码${if (pass.isNullOrBlank()) "默认" else "已设置"}")
     }
 
     internal fun disconnect() = p2p.disconnect()

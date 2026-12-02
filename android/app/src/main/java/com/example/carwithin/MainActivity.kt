@@ -95,6 +95,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -656,10 +657,40 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Output(service: ProjectionService, state: ProjectionState) {
         var editingArea by remember(state.model) { mutableStateOf(false) }
+        var editingHotspot by remember(state.model) { mutableStateOf(false) }
+        if (editingHotspot) {
+            var ssid by remember { mutableStateOf(service.hotspotSsidSetting()) }
+            var pass by remember { mutableStateOf(service.hotspotPasswordSetting()) }
+            AlertDialog(
+                onDismissRequest = { editingHotspot = false },
+                title = { Text("仪表热点") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("部分仪表的「手机互联」页只显示二维码，密码就写在二维码里。两项留空表示自动使用 DIRECT-go-<设备名> 与默认密码 12345678。",
+                            style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value = ssid, onValueChange = { ssid = it },
+                            label = { Text("热点名称（留空自动）") }, singleLine = true)
+                        OutlinedTextField(value = pass, onValueChange = { pass = it },
+                            label = { Text("密码 8–63 位（留空用默认）") }, singleLine = true)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { service.setHotspot(ssid, pass); editingHotspot = false }) { Text("保存") }
+                },
+                dismissButton = { TextButton(onClick = { editingHotspot = false }) { Text("取消") } },
+            )
+        }
         Group("输出设置") {
             ModelSelector(service, state)
             Rule()
             Setting(Icons.Outlined.Build, Gray, "显示区域", enabled = !state.outputRunning) { editingArea = true }
+            if (state.model == InstrumentModel.HONDA_NWG150) {
+                Rule()
+                Setting(Icons.Outlined.Build, Blue, "仪表热点",
+                    if (service.hotspotPasswordSetting().isBlank()) "密码默认" else "密码已设置") {
+                    editingHotspot = true
+                }
+            }
             Rule()
             Setting(Icons.Outlined.CheckCircle, Blue, state.connection)
             if (!state.connected && !state.connecting) {
