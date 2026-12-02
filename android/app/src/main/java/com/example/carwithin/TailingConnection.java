@@ -13,8 +13,17 @@ import java.util.*;
 import java.util.concurrent.*;
 import javax.crypto.Cipher;
 
-/** PXC Android TCP session for the supported Tailing and Zeeho displays. */
+/**
+ * PXC (亿连 / EasyConnection) Android TCP session used by the Tailing, Zeeho and Honda dashes.
+ *
+ * <p>All three speak the same 10920/10921/10922/10930 skeleton; what differs is admission,
+ * identity fields and the per-frame pull. Honda is the strictest client: it wants the official
+ * app's package name, an echoed supportFunction, a media reply with encoder=3, and H.264 framed as
+ * {@code [u32 length][Annex-B]} with no prefix (see docs/ns125la-adaptation.md upstream).
+ */
 final class TailingConnection implements AutoCloseable {
+    /** The Honda dashes only mirror the app whose package they expect; upstream iOS sends the same. */
+    private static final String HONDA_PACKAGE = "com.sundirohonda.app";
     private final P2pController.Route route;
     private final MirrorSession.Listener listener;
     private final StreamProfile profile;
@@ -24,8 +33,16 @@ final class TailingConnection implements AutoCloseable {
     private String phoneId;
     private boolean videoPrefixSent;
     private volatile Socket reverseControl;
+    private volatile boolean switchFrontSent;
+    /** Canvas the dash asked for in the 0x10 media configuration; 0 until negotiated. */
+    private volatile int negotiatedWidth,negotiatedHeight;
     private boolean zeeho(){return profile.transport()==StreamProfile.Transport.ZEEHO_TCP;}
-    private String brand(){return zeeho()?"极核":"台铃";}
+    private boolean honda(){return profile.transport()==StreamProfile.Transport.HONDA_TCP;}
+    private String brand(){return zeeho()?"极核":honda()?"本田":"台铃";}
+    /** PXC control frames carry a reserved tag on some dashes; accept both framings. */
+    private boolean lenientTag(){return zeeho()||honda();}
+    int negotiatedWidth(){return negotiatedWidth;}
+    int negotiatedHeight(){return negotiatedHeight;}
     private volatile boolean closed;
     private volatile Socket video;
     private volatile IOException failure;
@@ -48,8 +65,9 @@ final class TailingConnection implements AutoCloseable {
         }
         listener.stats(brand()+" Wi-Fi 已连接 · 正在协商投屏会话");
         try(Socket s=outbound(10930)) {
-            s.getOutputStream().write(TailingProtocol.message(0x70000010,new JSONObject().put("phoneType","Android").put("packageName",context.getPackageName()).toString()));
-            TailingProtocol.Message reply=TailingProtocol.read(s.getInputStream(),zeeho());
+            String pkg=honda()?HONDA_PACKAGE:context.getPackageName();
+            s.getOutputStream().write(TailingProtocol.message(0x70000010,new JSONObject().put("phoneType","Android").put("packageName",pkg).toString()));
+            TailingProtocol.Message reply=TailingProtocol.read(s.getInputStream(),lenientTag());
             if(reply.command()!=0x70000011||!json(reply).optBoolean("status"))throw new IOException("仪表未接受投屏连接请求");
         }
         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
@@ -95,33 +113,64 @@ final class TailingConnection implements AutoCloseable {
             if(port==10921) { auxiliary(s);return; }
             InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
             while(!closed) {
-                TailingProtocol.Message m=TailingProtocol.read(in,zeeho());int cmd=m.command();String response=null;boolean reply=true;
+                TailingProtocol.Message m=TailingProtocol.read(in,lenientTag());int cmd=m.command();String response=null;boolean reply=true;
                 switch(cmd) {
                     case 0x10000:case 0x20000:case 0x10740:case 0x10040:case 0x70000000:break;
                     case 0x10690:case 0x10780:case 0x103e0:
-                        if(!zeeho())throw new IOException("意外的 PXC 能力消息");
+                        if(!lenientTag())throw new IOException("意外的 PXC 能力消息");
                         break;
                     case 0x0:case 0x20591:case 0x70000001:reply=false;break;
                     case 0x10010:
                         JSONObject info=json(m);
                         String name=info.optString("HUName");
-                        if(zeeho() ? !route.target().name().equals(name)
+                        if(honda()) {
+                            // The Honda dashes answer with their own HUName; only require a real identity.
+                            if(name.isEmpty())throw new IOException("本田仪表未提供 HUName");
+                            listener.log(brand()+"身份："+name+" · channel="+info.optString("channel")
+                                +" · flavor="+info.optString("flavor")
+                                +" · 投屏="+info.optBoolean("supportScreenMirroring"));
+                        } else if(zeeho() ? !route.target().name().equals(name)
                                 || !DeviceCatalog.zeehoCandidate(name) || !info.optBoolean("supportScreenMirroring")
                                 : !"TL-DASH-V2".equals(name))
                             throw new IOException("仪表身份或投屏能力与所选配置不一致");
                         String huid=info.optString("HUID");if(huid.isEmpty())throw new IOException("仪表未提供会话身份");
-                        instrumentIdentity=huid;response=phoneInfo(huid);identified.countDown();listener.log(brand()+"能力已核对："+name);break;
+                        instrumentIdentity=huid;response=phoneInfo(huid);identified.countDown();
+                        listener.log(brand()+"能力已核对："+name+(honda()?"（supportFunction 原样回显）":""));break;
                     case 0x10450:
-                        long time=System.currentTimeMillis();response=new JSONObject().put("time",time).put("currentTime",time+TimeZone.getDefault().getOffset(time)).put("currentTimeZone",TimeZone.getDefault().getID()).toString();break;
+                        long time=System.currentTimeMillis();
+                        response=new JSONObject().put("time",time)
+                            .put("currentTime",time+TimeZone.getDefault().getOffset(time))
+                            .put("currentTimeZone",TimeZone.getDefault().getID())
+                            // Honda stops pulling frames if the clock answer has no readable dateTime.
+                            .put("dateTime",new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss:SSS",java.util.Locale.US).format(new java.util.Date(time)))
+                            .toString();break;
+                    case 0x10430:case 0x10630:case 0x104a0:
+                        if(!honda())throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
+                        listener.log(brand()+"控制查询 0x"+Integer.toHexString(cmd)+" → 空确认");break;
                     case 0x80000010:reply=false;break;
                     case 0x20021:case 0x20031:reply=false;break; // Responses, never requests.
-                    default:throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
+                    default:
+                        if(!honda())throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
+                        // Honda sends a few unnamed queries; answer cmd+1 instead of dropping the session.
+                        listener.log(brand()+"未命名控制命令 0x"+Integer.toHexString(cmd)+" → 回 0x"+Integer.toHexString(cmd+1));break;
+                }
+                if(cmd==0x103e0 && honda()) {
+                    // Honda wants only the serial verdict, not a generic cmd+1 reply.
+                    JSONObject sn=new JSONObject().put("isOk",true).put("errCode",0).put("errMsg","")
+                        .put("id",json(m).optString("sn")).put("client_set","");
+                    sendControl(s,0x201c0,sn.toString());
+                    listener.log(brand()+"SN 校验通过 → 已回 0x000201c0");
+                    reply=false;
                 }
                 if(reply)sendControl(s,cmd+1,response);
                 if(cmd==0x20000 && zeeho()) {
                     reverseControl=s;
                     sendControl(s,0x20590,"{\"control\":1}");
                     threads.execute(()->zeehoKeepalive(s));
+                } else if(cmd==0x20000 && honda()) {
+                    // P2C channel: the dash may push frames here; keep it for a late SWITCH_FRONT.
+                    reverseControl=s;
+                    listener.log(brand()+"P2C 通道就绪（0x00020000）");
                 } else if(cmd==0x20000) {
                     sendControl(s,0x20490,"{\"status\":0}");
                     sendControl(s,0x20020,display(2));
@@ -163,15 +212,26 @@ final class TailingConnection implements AutoCloseable {
                 .put("enableAccessibility",false).put("enableAOAHid",false).put("mode",mode).toString();
     }
     private static JSONObject json(TailingProtocol.Message m)throws Exception{return new JSONObject(new String(m.payload(),StandardCharsets.UTF_8));}
+    private static int u16(byte[] b,int at){return (b[at]&0xff)|((b[at+1]&0xff)<<8);}
+    private static long u32(byte[] b,int at){return (b[at]&0xffL)|((b[at+1]&0xffL)<<8)|((b[at+2]&0xffL)<<16)|((b[at+3]&0xffL)<<24);}
     private String phoneInfo(String huid)throws Exception {
         Cipher rsa=Cipher.getInstance("RSA/ECB/PKCS1Padding");rsa.init(Cipher.ENCRYPT_MODE,keys.getPrivate());
         byte[] identity=huid.getBytes(StandardCharsets.UTF_8);if(identity.length>117)throw new IOException("仪表身份长度异常");
         signedIdentity=rsa.doFinal(identity);
         JSONObject j=new JSONObject().put("pxcVersion","1.0.2").put("phoneUUID",phoneId).put("phoneBrand",Build.BRAND).put("phoneModel",Build.MODEL)
-            .put("phoneOsVersion",Integer.toString(Build.VERSION.SDK_INT)).put("phoneOs","Android").put("package",context.getPackageName())
+            .put("phoneOsVersion",Integer.toString(Build.VERSION.SDK_INT)).put("phoneOs","Android")
+            .put("package",honda()?HONDA_PACKAGE:context.getPackageName())
             .put("versionCode",BuildConfig.VERSION_CODE).put("token",0).put("pubkey",Base64.encodeToString(keys.getPublic().getEncoded(),Base64.NO_WRAP))
-            .put("encryptedHUID",Base64.encodeToString(signedIdentity,Base64.NO_WRAP)).put("bluetoothName","").put("supportH264IFrame",zeeho());
-        if(zeeho())j.put("supportFunctionEx",1073741952);else j.put("supportFunction",128);
+            .put("encryptedHUID",Base64.encodeToString(signedIdentity,Base64.NO_WRAP))
+            .put("bluetoothName",honda()?"CarWithin":"").put("supportH264IFrame",zeeho()||honda());
+        if(honda()) {
+            // Honda compares the phone profile with the official app; keep the fields it reads sane.
+            j.put("supportFunction",0).put("supportFunctionEx",0).put("appVersionFingerPrint","carwithin");
+        } else if(zeeho()) {
+            j.put("supportFunctionEx",1073741952);
+        } else {
+            j.put("supportFunction",128);
+        }
         return j.toString();
     }
     private void auxiliary(Socket s)throws Exception {
@@ -182,6 +242,29 @@ final class TailingConnection implements AutoCloseable {
             int command=request.command(),token=request.token();byte[] payload=request.payload();
             switch(command) {
                 case 16:
+                    if(honda()) {
+                        byte[] b=payload;
+                        if(b.length<4)throw new IOException("本田媒体配置缺少尺寸");
+                        int w=u16(b,0), h=u16(b,2);
+                        if(w<240||w>1920||h<240||h>1080)throw new IOException("本田媒体尺寸超出范围："+w+"×"+h);
+                        int fps=b.length>=8?(int)u32(b,4):0;
+                        int requested=b.length>=12?(int)u32(b,8):2;
+                        int alignedW=w&~1, alignedH=(h%2==0)?h:h+1;
+                        negotiatedWidth=alignedW;negotiatedHeight=alignedH;
+                        if(!identified.await(5,TimeUnit.SECONDS))throw new IOException("媒体配置早于有效仪表身份");
+                        if(b.length>32) {
+                            byte[] echoed=Base64.decode(Arrays.copyOfRange(b,32,b.length),Base64.DEFAULT);
+                            if(!Arrays.equals(echoed,signedIdentity))
+                                listener.log("本田媒体身份回显与本次签名不一致（继续，按容错处理）");
+                        }
+                        // Encoder field must read back as 3 (MediaCodec); sizes are the dash's own.
+                        byte[] response=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+                            .putInt(3).putShort((short)alignedW).putShort((short)alignedH).array();
+                        out.write(TailingProtocol.auxiliary(17,token,response));out.flush();configured=true;
+                        listener.log("本田媒体配置：仪表要求 "+w+"×"+h+"，帧率 "+fps+"，请求编码 "+requested
+                            +" → 回 0x0011 编码 3 / "+alignedW+"×"+alignedH);
+                        break;
+                    }
                     if(payload.length<32)throw new IOException("台铃媒体配置过短");
                     int dimensions=ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).getInt();
                     int expected=zeeho()?(488<<16|1024):(272<<16|480);
@@ -222,12 +305,22 @@ final class TailingConnection implements AutoCloseable {
     void sendAvc(byte[] annexB)throws IOException {
         check();
         Socket s=video;
-        if(s==null)throw new IOException("极核视频通道未连接");
-        s.setSoTimeout(5000);
-        if(!TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8)))
-            throw new IOException("极核逐帧请求格式不匹配");
+        if(s==null)throw new IOException(brand()+"视频通道未连接");
+        s.setSoTimeout(honda()?3000:5000);
+        boolean pulled;
+        try {
+            pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
+        } catch(java.net.SocketTimeoutException waited) {
+            // Honda can hold the frame request until it is told to enter the mirror page.
+            if(!honda()||switchFrontSent||reverseControl==null)throw waited;
+            switchFrontSent=true;
+            listener.log(brand()+"未收到逐帧拉取，补发 0x000201d0 SWITCH_FRONT");
+            sendControl(reverseControl,0x201d0,null);
+            pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
+        }
+        if(!pulled)throw new IOException(brand()+"逐帧请求格式不匹配");
         OutputStream out=s.getOutputStream();
-        if(!videoPrefixSent){out.write(new byte[8]);videoPrefixSent=true;}
+        if(!honda()&&!videoPrefixSent){out.write(new byte[8]);videoPrefixSent=true;}
         out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(annexB.length).array());
         out.write(annexB);
         out.flush();

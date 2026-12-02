@@ -130,3 +130,25 @@ CarLife 连接 + 允许后台弹出界面」，因为 MIUI 静默丢弃入口的
 
 **影响**：同步上游时这批文件不会冲突（除非上游新增同名文件）。
 `archive/` 的补丁与 bundle 属于本项目自有内容，不随上游更新。
+
+---
+
+## ADR-010 本田 NWG150 复用 PXC 会话，而不是另写一套连接
+
+**背景**：iOS 已支持两款本田（NS125LA 800×480、NS150LA 896×768），都走亿连/EasyConnection PXC；
+安卓侧此前没有任何本田支持。用户的五羊本田 NWG150 热点名为 `DIRECT-go-NWG150-C885B9`，
+与新大洲 NS150LA 的 `DIRECT-go-SDH-…` 同族命名（NS125LA 是 `DIRECT-LA-…`），因此判断为同一协议族。
+
+**决定**：
+- `Transport` 新增 `HONDA_TCP`，`StreamProfile.hondaNwg150()` 预设 896×768@30 / 4 Mbps / H.264。
+- 不新建连接类：`TailingConnection` 增加 `honda()` 分支，复用 10920/10921/10922/10930 骨架与 RSA 身份。
+- **媒体尺寸以仪表 `0x10` 配置为准**：`TailingConnection` 记录 `negotiatedWidth/Height`，
+  `MirrorSession` 用它建立编码器，预设尺寸只是兜底。
+- 帧封装 `[u32 len][Annex-B]`（无 8 字节前缀，与极核不同）；回复编码字段固定 3。
+- `0x201D0 SWITCH_FRONT` 采用**超时补发**：先等逐帧 `0x72`，3 秒没等到才补发，避免对不需要它的车型多发。
+- 身份校验放宽为「有 HUName 且给出 HUID 即通过」，并把 HUName/channel/flavor 记入日志。
+
+**影响**：58 项单元测试通过、lint 无 error；实车未验证。
+若仪表只开普通热点（非 Wi-Fi Direct），现有 P2P 流程扫不到，需要补 `WifiNetworkSpecifier` 联网。
+
+**放弃的方案**：新建 `HondaConnection`（会重复 200+ 行 accept/RSA 骨架，两处逻辑容易走偏）。

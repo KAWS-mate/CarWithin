@@ -50,7 +50,8 @@ public final class MirrorSession {
         stopped=true;
         TailingConnection connection=tailing;
         if(connection!=null) {
-            if(profile.transport()==StreamProfile.Transport.ZEEHO_TCP)connection.cancelVideoRead();
+            if(profile.transport()==StreamProfile.Transport.ZEEHO_TCP
+                ||profile.transport()==StreamProfile.Transport.HONDA_TCP)connection.cancelVideoRead();
             else connection.close();
         }
 
@@ -68,7 +69,8 @@ public final class MirrorSession {
         if (stopped) return;
         if(profile.transport()==StreamProfile.Transport.TAILING_TCP && route!=null){runTailing();return;}
         if(profile.codec()==StreamProfile.Codec.JPEG){runJpeg();return;}
-        boolean zeeho=profile.transport()==StreamProfile.Transport.ZEEHO_TCP && route!=null;
+        boolean zeeho=(profile.transport()==StreamProfile.Transport.ZEEHO_TCP
+            ||profile.transport()==StreamProfile.Transport.HONDA_TCP) && route!=null;
         TailingConnection pxc=zeeho?new TailingConnection(context,route,profile,listener):null;
         tailing=pxc;
         MediaCodec codec=null;GpuEncoderSurface gpu=null;Bitmap bitmap=null;FileOutputStream saved=null;
@@ -84,6 +86,12 @@ public final class MirrorSession {
             }
             if(capture!=null)saved=new FileOutputStream(capture);
             int width=profile.width(),height=profile.height();
+            // The dash states its own canvas in the PXC media configuration; it wins over the preset.
+            if(pxc!=null&&pxc.negotiatedWidth()>0&&pxc.negotiatedHeight()>0) {
+                width=pxc.negotiatedWidth();height=pxc.negotiatedHeight();
+                if(width!=profile.width()||height!=profile.height())
+                    listener.log("媒体协商画布 "+width+"×"+height+"（预设 "+profile.width()+"×"+profile.height()+"）");
+            }
             MediaFormat format=MediaFormat.createVideoFormat("video/avc",width,height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
             format.setInteger(MediaFormat.KEY_BIT_RATE,profile.bitrate());format.setInteger(MediaFormat.KEY_FRAME_RATE,profile.fps());

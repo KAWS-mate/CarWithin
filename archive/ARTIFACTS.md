@@ -6,16 +6,16 @@
 
 | 项目 | 值 |
 |---|---|
-| 文件 | `CarWithin-1.0.7-xiaomi.apk` |
+| 文件 | `CarWithin-1.0.7-xiaomi-honda.apk` |
 | 位置 | `.toolchain/out/`（不入库，见下方「为什么不提交二进制」） |
-| 大小 | 12.93 MB（13,556,xxx 字节级） |
-| SHA-256 | `4770F2A42092503D6B221A19977D480F710DCADCE3081D96CA76614559A91D4F` |
+| 大小 | 12.95 MB |
+| SHA-256 | `3B90F04BF3BDC59DE8492C55C767F7C0B6E5101DDAF17AC48CCE8A5A7B03569E` |
 | 包名 | `com.xmz28.carwithin.xiaomi` |
 | 应用名 | CarWithin 小米版 |
-| versionName / versionCode | 1.0.7 / 4 |
+| versionName / versionCode | 1.0.7 / 5 |
 | 构建类型 | debug（debug 签名，可直接侧载） |
 | 构建日期 | 2026-12-02 |
-| 源码 | 分支 `xiaomi/android-1.0.7`，提交 `c837e51` |
+| 源码 | 分支 `xiaomi/android-1.0.7`（含本田 NWG150 实验预设） |
 
 校验命令：
 
@@ -29,6 +29,7 @@ Get-FileHash .toolchain\out\CarWithin-1.0.7-xiaomi.apk -Algorithm SHA256
 
 | 产物 | 版本 | 状态 |
 |---|---|---|
+| `CarWithin-1.0.7-xiaomi.apk` | 1.0.7（4） | 小米 CarWith 适配版，已被下一个取代；未保留文件 |
 | `CarWithin-1.0.1-xiaomi.apk` | 1.0.1（3） | 已被 1.0.7 取代，未保留文件；可由 `xiaomi/android-1.0.0` 分支重建 |
 | 官方 `CarWithin-1.0.7` APK | 1.0.7（3） | 上游发布，包名 `com.xmz28.carwithin`，与本项目包共存 |
 

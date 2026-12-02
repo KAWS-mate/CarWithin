@@ -32,6 +32,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手�
 |---|---|
 | OPPO PHB110，Android 16 | 已验证本机 CarLife 出画与触控 |
 | 小米 CarWith 4.0.23-20261016（HyperOS） | 已适配入口、CarLife 4.1 协商与通道开放顺序，待真机验证 |
+| 本田 NWG150（五羊本田，7 寸） | 实验：已接入亿连 PXC（H.264 / [4B 长度][Annex-B]），待真机验证 |
 | 九号 KZ110 5 寸 | 已验证 OPPO 同机 CarLife 到仪表出画 |
 | 九号 4.3 寸 | Redmi K30 5G（Android 13）已验证 BLE 配对、自动唤醒导航和 CarLife 投屏 |
 | 九号 7 寸 | 实验模式，待对应仪表验证 |

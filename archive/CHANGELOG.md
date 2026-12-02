@@ -81,7 +81,11 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
 - MEDIA／TTS／VR／DATA 若手机不开放则 8 秒后跳过；CMD／VIDEO／TOUCH 仍为必需。
 - 独立安装包：`applicationId = com.xmz28.carwithin.xiaomi`、应用名「CarWithin 小米版」、versionCode 4，可与官方包共存。
 - 独立包不参与官方更新检查（`AndroidUpdates.selfHosted`）。
-- 验证状态：**编译、56 项单元测试、lint 通过；真机 CarWith 出画未验证。**
+- **本田 NWG150（实验）**：新增 `Transport.HONDA_TCP`、`StreamProfile.hondaNwg150()`（896×768@30/4 Mbps）
+  与 `InstrumentModel.HONDA_NWG150`；`TailingConnection` 增加本田分支（官方包名、编码字段 3、
+  `[u32 len][Annex-B]` 帧、SN 回 `0x201C0`、SWITCH_FRONT 超时补发），媒体尺寸以仪表 `0x10` 为准。
+  `DeviceCatalog.hondaCandidate` 识别 `DIRECT-go-*-xxxxxx` / `DIRECT-LA-xxxxxx`。versionCode 5。
+- 验证状态：**编译、58 项单元测试、lint 通过；真机 CarWith 出画与本田投屏均未验证。**
 
 ### `xiaomi/android-1.0.0` · 2026-12-02
 - 同一套适配的第一版（versionName 1.0.1）。被 `xiaomi/android-1.0.7` 取代，保留作对照与回退。

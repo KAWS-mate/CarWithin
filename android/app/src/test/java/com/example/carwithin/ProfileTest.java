@@ -58,4 +58,20 @@ public class ProfileTest {
         Target bound=new Target("DIRECT-9c4hTest","02:00:00:00:00:ab");
         assertFalse(bound.matches("DIRECT-9c4hOther","02:00:00:00:00:ac"));
     }
+    @Test public void hondaPresetSpeaksPxcWithH264AndRecognisesItsHotspotNames() {
+        StreamProfile honda=StreamProfile.hondaNwg150();
+        assertEquals(new StreamProfile(896,768,30,4000000,0,StreamProfile.Scale.FIT,
+            StreamProfile.Codec.H264,80,StreamProfile.Transport.HONDA_TCP),honda);
+        assertEquals(honda,StreamProfile.decode(honda.encode()));
+        assertEquals(31,honda.avcLevel());
+        assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-NWG150-C885B9"));
+        assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-SDH-A1B2C3"));
+        assertTrue(DeviceCatalog.hondaCandidate("DIRECT-LA-123456"));
+        assertFalse(DeviceCatalog.hondaCandidate("DIRECT-9c4hTest"));
+        assertFalse(DeviceCatalog.hondaCandidate("ZEEHO-ABC123"));
+    }
+    @Test(expected=IllegalArgumentException.class) public void hondaCannotUseJpeg() {
+        new StreamProfile(896,768,30,4000000,0,StreamProfile.Scale.FIT,
+            StreamProfile.Codec.JPEG,80,StreamProfile.Transport.HONDA_TCP);
+    }
 }
