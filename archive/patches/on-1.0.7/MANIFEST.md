@@ -15,6 +15,7 @@
 | 0007 | `8c4e51e` | 版本号改为四位制：versionName 追加与 versionCode 同值的第四位（1.0.7.9），新增 bump-version 脚本 | 6 files changed, 84 insertions(+), 11 deletions(-) |
 | 0008 | `783401e` | P2P 组网诊断增强：连接参数与原因码、设备状态、超时引导直连；版本 1.0.7.10 | 5 files changed, 44 insertions(+), 13 deletions(-) |
 | 0009 | `816398a` | 本田改用凭据加入 P2P：SSID+密码，失败回退 WPS；新增仪表热点设置；版本 1.0.7.11 | 6 files changed, 116 insertions(+), 16 deletions(-) |
+| 0010 | `afa8210` | 本田出画修正：按协商画布铺满、暂停拉流不断会话；品牌日志文案；版本 1.0.7.12 | 5 files changed, 56 insertions(+), 28 deletions(-) |
 
 ## 重放
 
@@ -29,6 +30,7 @@ git am archive/patches/on-1.0.7/0006-fa587ad.patch
 git am archive/patches/on-1.0.7/0007-8c4e51e.patch
 git am archive/patches/on-1.0.7/0008-783401e.patch
 git am archive/patches/on-1.0.7/0009-816398a.patch
+git am archive/patches/on-1.0.7/0010-afa8210.patch
 ```
 
 补丁只包含 `android/` 下的代码与配置；`archive/`、`HANDOVER.md`、`DEVELOPMENT.md` 通过 git 历史归档，不重放。

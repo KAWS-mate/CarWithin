@@ -1,0 +1,177 @@
+From afa8210cabf60c0dc050ef1ceb3d4c294c566197 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Thu, 3 Dec 2026 12:08:12 +0800
+Subject: [PATCH 10/10] =?UTF-8?q?=E6=9C=AC=E7=94=B0=E5=87=BA=E7=94=BB?=
+ =?UTF-8?q?=E4=BF=AE=E6=AD=A3=EF=BC=9A=E6=8C=89=E5=8D=8F=E5=95=86=E7=94=BB?=
+ =?UTF-8?q?=E5=B8=83=E9=93=BA=E6=BB=A1=E3=80=81=E6=9A=82=E5=81=9C=E6=8B=89?=
+ =?UTF-8?q?=E6=B5=81=E4=B8=8D=E6=96=AD=E4=BC=9A=E8=AF=9D=EF=BC=9B=E5=93=81?=
+ =?UTF-8?q?=E7=89=8C=E6=97=A5=E5=BF=97=E6=96=87=E6=A1=88=EF=BC=9B=E7=89=88?=
+ =?UTF-8?q?=E6=9C=AC=201.0.7.12?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 +-
+ .../com/example/carwithin/InstrumentOutput.kt | 11 ++--
+ .../example/carwithin/TailingConnection.java  | 54 +++++++++++++------
+ 3 files changed, 47 insertions(+), 22 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index f157a9a..ac4b65f 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 11
+-        versionName = "1.0.7.11"
++        versionCode = 12
++        versionName = "1.0.7.12"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt b/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
+index cd971e3..2635deb 100644
+--- a/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
++++ b/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
+@@ -61,14 +61,19 @@ internal class VideoPreview {
+         override fun draw(canvas: Canvas, paint: Paint, frame: Int): Boolean = synchronized(this@VideoPreview) {
+             val picture = bitmap ?: return@synchronized false
+             if (drawn != serial) {
+-                val usableWidth = profile.width() - displayArea.left - displayArea.right
+-                val usableHeight = profile.height() - displayArea.top - displayArea.bottom
++                // The encoder canvas is whatever the dash negotiated (e.g. 1024×608), which can
++                // differ from the preset (896×768). Lay the picture out against the canvas, or the
++                // stream ends up with black borders on a dash-sized frame.
++                val canvasWidth = canvas.width
++                val canvasHeight = canvas.height
++                val usableWidth = canvasWidth - displayArea.left - displayArea.right
++                val usableHeight = canvasHeight - displayArea.top - displayArea.bottom
+                 val bounds = profile.rect(picture.width, picture.height, usableWidth, usableHeight)
+                 area.set(displayArea.left + bounds[0], displayArea.top + bounds[1],
+                     displayArea.left + bounds[2], displayArea.top + bounds[3])
+                 canvas.drawColor(Color.BLACK)
+                 canvas.save()
+-                canvas.clipRect(displayArea.left, displayArea.top, profile.width() - displayArea.right, profile.height() - displayArea.bottom)
++                canvas.clipRect(displayArea.left, displayArea.top, canvasWidth - displayArea.right, canvasHeight - displayArea.bottom)
+                 canvas.drawBitmap(picture, null, area, this@VideoPreview.paint)
+                 canvas.restore()
+                 drawn = serial
+diff --git a/android/app/src/main/java/com/example/carwithin/TailingConnection.java b/android/app/src/main/java/com/example/carwithin/TailingConnection.java
+index 29e9c23..9bfd189 100644
+--- a/android/app/src/main/java/com/example/carwithin/TailingConnection.java
++++ b/android/app/src/main/java/com/example/carwithin/TailingConnection.java
+@@ -52,7 +52,7 @@ final class TailingConnection implements AutoCloseable {
+     private volatile byte[] signedIdentity;
+     TailingConnection(android.content.Context context,P2pController.Route route,StreamProfile profile,MirrorSession.Listener listener){this.context=context;this.route=route;this.profile=profile;this.listener=listener;}
+     private <T extends Closeable> T track(T c)throws IOException {
+-        resources.add(c);if(closed){c.close();throw new IOException("台铃会话已停止");}return c;
++        resources.add(c);if(closed){c.close();throw new IOException(brand()+"会话已停止");}return c;
+     }
+     void start()throws Exception {
+         loadIdentity();
+@@ -265,22 +265,22 @@ final class TailingConnection implements AutoCloseable {
+                             +" → 回 0x0011 编码 3 / "+alignedW+"×"+alignedH);
+                         break;
+                     }
+-                    if(payload.length<32)throw new IOException("台铃媒体配置过短");
++                    if(payload.length<32)throw new IOException(brand()+"媒体配置过短");
+                     int dimensions=ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                     int expected=zeeho()?(488<<16|1024):(272<<16|480);
+                     if(dimensions!=expected)throw new IOException("仪表媒体参数与配置不符："+(dimensions&65535)+"×"+(dimensions>>>16));
+                     if(!identified.await(5,TimeUnit.SECONDS))throw new IOException("媒体配置早于有效仪表身份");
+                     byte[] echoed=Base64.decode(Arrays.copyOfRange(payload,32,payload.length),Base64.DEFAULT);
+-                    if(!Arrays.equals(echoed,signedIdentity))throw new IOException("台铃媒体身份回显不匹配");
++                    if(!Arrays.equals(echoed,signedIdentity))throw new IOException(brand()+"媒体身份回显不匹配");
+                     Cipher rsa=Cipher.getInstance("RSA/ECB/PKCS1Padding");rsa.init(Cipher.DECRYPT_MODE,keys.getPublic());
+-                    if(!instrumentIdentity.equals(new String(rsa.doFinal(echoed),StandardCharsets.UTF_8)))throw new IOException("台铃媒体身份校验失败");
++                    if(!instrumentIdentity.equals(new String(rsa.doFinal(echoed),StandardCharsets.UTF_8)))throw new IOException(brand()+"媒体身份校验失败");
+                     byte[] response=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putInt(zeeho()?2:1).putShort((short)profile.width()).putShort((short)profile.height()).array();
+                     out.write(TailingProtocol.auxiliary(17,token,response));out.flush();configured=true;
+-                    listener.log("台铃媒体配置已回应："+payload.length+"字节，身份回显核对通过");break;
++                    listener.log(brand()+"媒体配置已回应："+payload.length+"字节，身份回显核对通过");break;
+                 case 112:
+                     if(!configured)throw new IOException("仪表在媒体配置前请求启动");
+                     out.write(TailingProtocol.auxiliary(113,token,null));out.flush();mediaStarted.countDown();
+-                    listener.log("台铃媒体启动请求0x70已回应0x71");break;
++                    listener.log(brand()+"媒体启动请求0x70已回应0x71");break;
+                 case 64:
+                     out.write(TailingProtocol.auxiliary(65,token,null));out.flush();break;
+                 case 48:
+@@ -291,32 +291,52 @@ final class TailingConnection implements AutoCloseable {
+                 case 32:break; // Do not execute screen touch commands.
+                 default:
+                     out.write(TailingProtocol.auxiliary(32514,token,null));out.flush();
+-                    listener.log("台铃配套通道暂不支持0x"+Integer.toHexString(command));break;
++                    listener.log(brand()+"配套通道暂不支持0x"+Integer.toHexString(command));break;
+             }
+         }
+     }
+     void send(byte[] jpeg)throws IOException {
+-        check();Socket s=video;if(s==null)throw new IOException("台铃视频通道未连接");
++        check();Socket s=video;if(s==null)throw new IOException(brand()+"视频通道未连接");
+         s.setSoTimeout(5000);
+         TailingProtocol.Auxiliary request=TailingProtocol.readAuxiliary(s.getInputStream());
+-        if(request.command()!=114||request.payload().length!=0)throw new IOException("台铃逐帧请求格式不匹配");
++        if(request.command()!=114||request.payload().length!=0)throw new IOException(brand()+"逐帧请求格式不匹配");
+         TailingProtocol.writeJpeg(s.getOutputStream(),jpeg);
+     }
++    private long lastPullWaitLog, lastSwitchFront;
+     void sendAvc(byte[] annexB)throws IOException {
+         check();
+         Socket s=video;
+         if(s==null)throw new IOException(brand()+"视频通道未连接");
+-        s.setSoTimeout(honda()?3000:5000);
++        s.setSoTimeout(honda()?1500:5000);
+         boolean pulled;
+         try {
+             pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
+         } catch(java.net.SocketTimeoutException waited) {
+-            // Honda can hold the frame request until it is told to enter the mirror page.
+-            if(!honda()||switchFrontSent||reverseControl==null)throw waited;
+-            switchFrontSent=true;
+-            listener.log(brand()+"未收到逐帧拉取，补发 0x000201d0 SWITCH_FRONT");
+-            sendControl(reverseControl,0x201d0,null);
+-            pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
++            if(!honda())throw waited;
++            pulled=false;
++        }
++        if(!pulled && honda()) {
++            long now=System.currentTimeMillis();
++            // While the dash is not pulling, poke it occasionally instead of tearing the session
++            // down: a short pause is normal, and killing the socket loses the whole handshake.
++            if(reverseControl!=null && now-lastSwitchFront>5000) {
++                lastSwitchFront=now;
++                switchFrontSent=true;
++                listener.log(brand()+"暂未请求画面，发送 0x000201d0 SWITCH_FRONT 后继续等待");
++                sendControl(reverseControl,0x201d0,null);
++                try {
++                    pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
++                } catch(java.net.SocketTimeoutException again) {
++                    pulled=false;
++                }
++            }
++            if(!pulled) {
++                if(now-lastPullWaitLog>5000) {
++                    lastPullWaitLog=now;
++                    listener.log(brand()+"暂停拉取画面，保持会话（不中断）");
++                }
++                return; // drop this frame instead of ending the session
++            }
+         }
+         if(!pulled)throw new IOException(brand()+"逐帧请求格式不匹配");
+         OutputStream out=s.getOutputStream();
+@@ -336,7 +356,7 @@ final class TailingConnection implements AutoCloseable {
+         if(!closed && control!=null)try{sendControl(control,0x20590,"{\"control\":0}");}
+         catch(IOException ignored){}
+     }
+-    private void check()throws IOException {if(failure!=null)throw failure;if(closed)throw new IOException("台铃会话已停止");}
++    private void check()throws IOException {if(failure!=null)throw failure;if(closed)throw new IOException(brand()+"会话已停止");}
+     private void fail(Exception e){if(!closed){failure=e instanceof IOException?(IOException)e:new IOException(e);close();}}
+     @Override public void close(){closed=true;for(Closeable c:resources)try{c.close();}catch(IOException ignored){}threads.shutdownNow();}
+ }
+-- 
+2.55.0.windows.2
+
