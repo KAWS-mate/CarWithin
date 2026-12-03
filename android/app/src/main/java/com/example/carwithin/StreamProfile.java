@@ -31,10 +31,10 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
     public static StreamProfile jpeg43(){return new StreamProfile(480,272,10,1500000,0,Scale.FIT,Codec.JPEG,80);}
     public static StreamProfile tailing43(){return new StreamProfile(480,272,20,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.TAILING_TCP);}
     public static StreamProfile zeeho62(){return new StreamProfile(1024,480,25,2500000,0,Scale.FIT,Codec.H264,80,Transport.ZEEHO_TCP);}
-    /** Honda China 7-inch dash (NWG150 / NS150LA): 896×768 @30, 4 Mbps, Baseline L3.1.
-     *  Sizes here are only the encoder target; the dash states its own canvas in the 0x10 media
-     *  configuration and that reply wins — see TailingConnection.mediaConfig. */
-    public static StreamProfile hondaNwg150(){return new StreamProfile(896,768,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.HONDA_TCP);}
+    /** Honda China 7-inch dash (NWG150 / NS150LA): the dash negotiates 1024×608 in its 0x10 media
+     *  configuration, so the preset matches it and CarLife is asked for the same canvas — the stream
+     *  then needs no rescaling at either end. 4 Mbps, Baseline L3.1. */
+    public static StreamProfile hondaNwg150(){return new StreamProfile(1024,608,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.HONDA_TCP);}
     public String label(){return transport==Transport.HONDA_TCP?"本田 7 寸 H.264 / PXC（实验）":transport==Transport.ZEEHO_TCP?"极核 6.2 寸 H.264 / TCP":transport==Transport.TAILING_TCP?"台铃 4.3 寸 JPEG / TCP":codec==Codec.JPEG?"九号 4.3 寸 JPEG（测试）":transport==Transport.KCP?"九号 7 寸 H.264 / KCP（实验）":"九号 H.264";}
     public String encode(){return width+","+height+","+fps+","+bitrate+","+rotation+","+scale.ordinal()+","+codec.ordinal()+","+jpegQuality+","+transport.ordinal();}
     public static StreamProfile decode(String text) {

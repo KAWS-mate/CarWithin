@@ -60,7 +60,7 @@ public class ProfileTest {
     }
     @Test public void hondaPresetSpeaksPxcWithH264AndRecognisesItsHotspotNames() {
         StreamProfile honda=StreamProfile.hondaNwg150();
-        assertEquals(new StreamProfile(896,768,30,4000000,0,StreamProfile.Scale.FIT,
+        assertEquals(new StreamProfile(1024,608,30,4000000,0,StreamProfile.Scale.FIT,
             StreamProfile.Codec.H264,80,StreamProfile.Transport.HONDA_TCP),honda);
         assertEquals(honda,StreamProfile.decode(honda.encode()));
         assertEquals(31,honda.avcLevel());

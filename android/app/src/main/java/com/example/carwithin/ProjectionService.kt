@@ -255,7 +255,13 @@ class ProjectionService : Service() {
         if (source != null) return
         if (state.value.testPattern) stopOutput()
         keepRunning()
-        val session = CarLifeSession(state.value.fps)
+        // Ask CarLife for the dash's own canvas so nothing has to be rescaled: Honda negotiates
+        // 1024×608. Other models keep the historical 848×480 capture.
+        val requestWidth = if (state.value.model == InstrumentModel.HONDA_NWG150)
+            state.value.model.profile.width() else InstrumentOutput.WIDTH
+        val requestHeight = if (state.value.model == InstrumentModel.HONDA_NWG150)
+            state.value.model.profile.height() else InstrumentOutput.HEIGHT
+        val session = CarLifeSession(state.value.fps, requestWidth, requestHeight)
         source = session
         autoOutput = withInstrument
         needsVehicleNavigation = withInstrument && state.value.model.supportsVehicleBle && vehicleBle.state.value.saved != null
@@ -483,8 +489,12 @@ class ProjectionService : Service() {
         super.onDestroy()
     }
 
-    private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
-        val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)
+    private inner class CarLifeSession(
+        fps: Int,
+        requestedWidth: Int = InstrumentOutput.WIDTH,
+        requestedHeight: Int = InstrumentOutput.HEIGHT,
+    ) : CarLifeLink.Callback, H264Decoder.Listener {
+        val link = CarLifeLink(this, requestedWidth, requestedHeight, fps)
             .apply { configure(CarLifeHost.detect(this@ProjectionService)) }
         private val surfaceDecoder = SurfaceAvcDecoder(main)
         private var instrumentDecoder: H264Decoder? = null
@@ -495,8 +505,8 @@ class ProjectionService : Service() {
         private var lastReceived = 0L
         private var lastRendered = 0L
         private var lastRequested = 0L
-        private var width = InstrumentOutput.WIDTH
-        private var height = InstrumentOutput.HEIGHT
+        private var width = requestedWidth
+        private var height = requestedHeight
         private var lastPts = 0L
         private var lastReport = 0L
         private var closed = false
