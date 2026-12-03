@@ -17,6 +17,7 @@
 | [patches/README.md](patches/README.md) | 补丁序列说明与重放命令 | 想在新基线上重放本地改动时 |
 | [scripts/refresh-archive.ps1](scripts/refresh-archive.ps1) | 一键刷新 bundle + 补丁 + MANIFEST | 发版前 |
 | [../android/tools/bump-version.ps1](../android/tools/bump-version.ps1) | 版本号递增（versionCode +1，versionName 追加第四位） | 每次出包前 |
+| [../android/tools/release.ps1](../android/tools/release.ps1) | 一条命令跑完发版：升版→构建→打包→刷新归档→打印归档文字 | 每次发版 |
 
 ## 2. 上游文档：iOS 侧（仓库根目录）
 

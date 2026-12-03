@@ -141,12 +141,13 @@ android/app/src/test/java/com/example/carwithin/ProfileTest.java
 
 - 新增决策 → 追加 `DECISIONS.md` 编号，不修改历史条目。
 - 新增版本 → 在 `CHANGELOG.md` 对应小节追加，并更新 `REFS.md`。
-- **发版前跑一次刷新脚本**（重建 bundle 与补丁、生成 MANIFEST、打印版本与 SHA-256）：
+- **发版用一条命令**（升版 → 构建 → 打包 → 刷新 bundle/补丁/MANIFEST → 打印归档文字）：
 
   ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File archive\scripts\refresh-archive.ps1
+  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明"
   ```
 
-  然后按脚本提示手工更新 `REFS.md` / `CHANGELOG.md` / `ARTIFACTS.md`，最后
-  `git add archive && git commit -m "归档：刷新历史与补丁"`。
+  然后按脚本打印的三段文字更新 `CHANGELOG.md`、`ARTIFACTS.md`、`REFS.md`，
+  最后 `git add archive && git commit -m "归档：刷新补丁系列（NNNN）"`。
+  完整发布流程见 `../HANDOVER.md` 第 3.1 节。
 - 补充文档 → 同步登记到 `DOCS-INDEX.md`，避免“有文件但没人知道”。

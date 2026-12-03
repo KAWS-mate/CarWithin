@@ -345,6 +345,14 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
   这样「关于」页显示的 `1.0.7.N` 就是安装编号，出问题时让用户报版本一目了然。
   改完仍需同步 `archive/ARTIFACTS.md`（版本号 + SHA-256）。
 
+  整套发布（升版 → 构建 → 打包 → 刷新归档 → 打印归档文字）用一条命令跑完：
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明"
+  ```
+
+  流程与必做的归档项见 `HANDOVER.md` 第 3.1 节。
+
 ### 9.4 加新宿主（新 ROM）
 
 1. `CarLifeHost.Brand` 加枚举值（包名、Activity、协议号、是否延后开通道、是否官方设备信息）。

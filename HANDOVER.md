@@ -70,6 +70,27 @@ cd android; .\gradlew.bat --no-watch-fs testDebugUnitTest lintDebug assembleDebu
 
 工具链版本、SHA-256、重建步骤见 [archive/ARTIFACTS.md](archive/ARTIFACTS.md)。
 
+### 3.1 一次完整发布（固定流程，每次必做）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明本版改了什么"
+```
+
+脚本依次完成：升版本（`versionCode` +1，`versionName` 追加第四位）→ 构建 + 58 项单测 + lint →
+打包到 `.toolchain/out/CarWithin-<版本>-xiaomi-honda.apk` → 刷新补丁 / MANIFEST / bundle，
+最后打印三段待粘贴的归档文字（CHANGELOG 条目、ARTIFACTS 当前产物块、REFS 发布行）。
+
+**归档与说明文档是发版的一部分，不是可选的收尾**：
+
+1. `archive/CHANGELOG.md`：追加一条，写清改了什么 + 版本号；
+2. `archive/ARTIFACTS.md`：替换「当前产物」，把上一版移到历史行；
+3. `archive/REFS.md`：发布版本对照表加一行、功能提交表加一行；
+4. `HANDOVER.md` / `DEVELOPMENT.md`：**行为或约定变了才改**（纯功能改动不必动手册）；
+5. 提交分两次：代码一个提交、`归档：刷新补丁系列（NNNN）` 一个提交；
+6. 每次刷新后 `git bundle verify` 必须通过。
+
+`-SkipBuild` / `-SkipBump` 用于构建失败后重跑打包与归档，避免多烧一个版本号。
+
 ---
 
 ## 4. 小米这条链路是怎么走的
