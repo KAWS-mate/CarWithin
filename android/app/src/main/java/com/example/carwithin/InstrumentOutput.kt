@@ -61,14 +61,19 @@ internal class VideoPreview {
         override fun draw(canvas: Canvas, paint: Paint, frame: Int): Boolean = synchronized(this@VideoPreview) {
             val picture = bitmap ?: return@synchronized false
             if (drawn != serial) {
-                val usableWidth = profile.width() - displayArea.left - displayArea.right
-                val usableHeight = profile.height() - displayArea.top - displayArea.bottom
+                // The encoder canvas is whatever the dash negotiated (e.g. 1024×608), which can
+                // differ from the preset (896×768). Lay the picture out against the canvas, or the
+                // stream ends up with black borders on a dash-sized frame.
+                val canvasWidth = canvas.width
+                val canvasHeight = canvas.height
+                val usableWidth = canvasWidth - displayArea.left - displayArea.right
+                val usableHeight = canvasHeight - displayArea.top - displayArea.bottom
                 val bounds = profile.rect(picture.width, picture.height, usableWidth, usableHeight)
                 area.set(displayArea.left + bounds[0], displayArea.top + bounds[1],
                     displayArea.left + bounds[2], displayArea.top + bounds[3])
                 canvas.drawColor(Color.BLACK)
                 canvas.save()
-                canvas.clipRect(displayArea.left, displayArea.top, profile.width() - displayArea.right, profile.height() - displayArea.bottom)
+                canvas.clipRect(displayArea.left, displayArea.top, canvasWidth - displayArea.right, canvasHeight - displayArea.bottom)
                 canvas.drawBitmap(picture, null, area, this@VideoPreview.paint)
                 canvas.restore()
                 drawn = serial
