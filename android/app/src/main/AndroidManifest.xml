@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Screen-off streaming: a foreground service alone does not stop CPU/Wi-Fi power save. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
     <!-- Phone-side CarLife "mobile device" apps CarWithin can act as head unit for.
          Package visibility is needed to resolve the entry activity and read its version. -->

@@ -450,6 +450,46 @@ class ProjectionService : Service() {
         mutableState.update { it.copy(logs = (listOf("$stamp  $message") + it.logs).take(200)) }
     }
 
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+
+    /**
+     * Keep the CPU and the Wi-Fi radio awake while a session runs.
+     *
+     * <p>A foreground service survives when the screen turns off, but the device still throttles:
+     * the CPU is suspended and the Wi-Fi goes into power save, which stalls the encoder and the
+     * instrument socket — the dash then aborts the connection. Holding a partial wake lock plus a
+     * high-performance Wi-Fi lock is the standard fix for continuous streaming.
+     */
+    private fun holdLocks() {
+        var acquired = false
+        if (wakeLock == null) {
+            val power = getSystemService(android.os.PowerManager::class.java)
+            wakeLock = power?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "CarWithin:encode")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            acquired = wakeLock != null
+        }
+        if (wifiLock == null) {
+            val wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            wifiLock = wifi?.createWifiLock(
+                android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CarWithin:wifi")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            acquired = acquired || wifiLock != null
+        }
+        if (acquired) record("已保持 CPU 与 Wi-Fi 唤醒：锁屏不再断链")
+    }
+
+    private fun releaseLocks() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        wifiLock = null
+    }
+
     private fun keepRunning() {
         if (foreground) return
         startService(Intent(this, ProjectionService::class.java))
@@ -465,17 +505,20 @@ class ProjectionService : Service() {
             .build()
         startForeground(1, notification)
         foreground = true
+        holdLocks()
     }
 
     private fun releaseForegroundIfIdle() {
         if (source == null && output == null && foreground) {
             foreground = false
+            releaseLocks()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
     override fun onDestroy() {
+        releaseLocks()
         output?.stop()
         output = null
         val session = source
