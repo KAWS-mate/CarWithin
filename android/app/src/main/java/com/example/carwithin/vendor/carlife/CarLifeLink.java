@@ -572,8 +572,7 @@ public final class CarLifeLink {
                     return;
                 }
                 sendCmd(MSG_RECEIVER_INFO, receiverInfo());
-                sendCmd(MSG_RECEIVER_ID, new Proto.Writer()
-                        .str(1, UUID.randomUUID().toString()).toByteArray());
+                sendCmd(MSG_RECEIVER_ID, receiverStatistics());
                 askContentEncryption();
                 break;
             }
@@ -690,9 +689,19 @@ public final class CarLifeLink {
     private void askContentEncryption() {
         try {
             Proto.Writer feature = new Proto.Writer().str(1, "CONTENT_ENCRYPTION").int32(2, 1);
-            Proto.Writer body = new Proto.Writer().int32(1, 1).message(2, feature.toByteArray());
+            // Honda dashes keep their own resolution policy unless it is explicitly disabled, which is
+            // why a requested 1024×608 came back as 1024×576. Same option the reference PXC client sends.
+            Proto.Writer resolution = host.officialDeviceInfo()
+                    ? new Proto.Writer().str(1, "DISABLE_RESOLUTION_OPTION").int32(2, 1)
+                    : null;
+            Proto.Writer body = new Proto.Writer().int32(1, resolution == null ? 1 : 2)
+                    .message(2, feature.toByteArray());
+            if (resolution != null) {
+                body.message(2, resolution.toByteArray());
+            }
             sendCmd(MSG_FEATURES, body.toByteArray());
-            state("已声明内容加密能力");
+            state(resolution == null ? "已声明内容加密能力" : "已声明内容加密与固定分辨率能力");
+            d("能力声明：" + (resolution == null ? "CONTENT_ENCRYPTION" : "CONTENT_ENCRYPTION + DISABLE_RESOLUTION_OPTION"));
         } catch (IOException e) {
             d("发送能力声明失败：" + e);
         }
@@ -705,6 +714,21 @@ public final class CarLifeLink {
      * 官方 CarlifeDeviceInfo 的字段号是 1=os 2=board 3=bootloader 4=brand 5=cpu_abi … 13=manufacturer
      * 14=model 15=product；Xiaomi CarWith 更严格，因此只在严格宿主上改用官方字段，不改动已验证的 OPPO 路径。
      */
+    /**
+     * HU 统计信息（MSG_RECEIVER_ID / 0x18027）。
+     *
+     * <p>旧实现只发 `{1:uuid}`，OPPO 的 Car+ 能接受。本田车机会读第 4 字段的车机渠道号，
+     * 因此本田宿主按参考实现补齐：`1=id, 2=CarLife 版本, 3=versionCode, 4=渠道号, 5=1, 6=0, 7=0`。
+     */
+    private byte[] receiverStatistics() {
+        Proto.Writer writer = new Proto.Writer().str(1, UUID.randomUUID().toString());
+        if (host.officialDeviceInfo()) {
+            writer.str(2, "4.1.9.3").int32(3, 1).str(4, "20011100")
+                    .int32(5, 1).int32(6, 0).int32(7, 0);
+        }
+        return writer.toByteArray();
+    }
+
     private byte[] receiverInfo() {
         if (!host.officialDeviceInfo()) {
             return new Proto.Writer()

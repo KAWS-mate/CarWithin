@@ -1,29 +1,32 @@
-﻿# One release cycle for this fork: bump version -> build -> package -> refresh archive,
+﻿# One release cycle for this fork: bump version -> (build) -> package -> refresh archive,
 # then print the archive/documentation snippets that still need a human sentence.
 #
-# What it does automatically
+# The build is intentionally NOT run from here. Nesting a cmd/gradle invocation inside a
+# PowerShell script whose stdout is redirected is unreliable on Windows: the Gradle daemon
+# inherits the pipe and the caller waits for EOF long after the build finished. Run it first:
+#
+#   .toolchain\build.cmd                     (or: cmd /c ".toolchain\build.cmd > log 2>&1")
+#
+# then:
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话"
+#   powershell ... -SkipBump                 # reuse the current version (after a failed build)
+#
+# What it does
 #   1. android/tools/bump-version.ps1          versionCode +1, versionName <base>.<code>
-#   2. .toolchain\build.cmd                    testDebugUnitTest lintDebug assembleDebug
-#   3. copy the APK to .toolchain/out          CarWithin-<versionName>-xiaomi-honda.apk
-#   4. archive/scripts/refresh-archive.ps1     patches + MANIFEST + bundle
+#   2. copy the built APK to .toolchain/out    CarWithin-<versionName>-xiaomi-honda.apk
+#   3. archive/scripts/refresh-archive.ps1     patches + MANIFEST + bundle
 #
-# What it prints for you to paste (deliberately not auto-written: wording matters)
-#   - CHANGELOG bullet
-#   - ARTIFACTS "current artefact" block
-#   - REFS release row
+# What it prints for you to paste (wording matters, so it is not auto-written)
+#   - CHANGELOG bullet, ARTIFACTS block, REFS release row
 #
-# Usage:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "本田出画修正"
-#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "..." -SkipBuild
-#
-# The -SkipBuild/-SkipBump switches exist for re-running the packaging/archive half after a
-# failed build without burning another version number.
+# NOTE: this file is UTF-8 **with BOM** on purpose - Windows PowerShell 5.1 reads BOM-less
+# files as GBK and mangles the Chinese table headers below.
 
 [CmdletBinding()]
 param(
     [string]$Note = '',
-    [switch]$SkipBump,
-    [switch]$SkipBuild
+    [switch]$SkipBump
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,21 +46,13 @@ $versionCode = [regex]::Match($gradle, 'versionCode\s*=\s*(\d+)').Groups[1].Valu
 $apkName = "CarWithin-$versionName-xiaomi-honda.apk"
 Write-Host "   target: $versionName ($versionCode) -> $apkName"
 
-if (-not $SkipBuild) {
-    Step 'Build'
-    $log = Join-Path $root '.toolchain\build-release.log'
-    # Start-Process keeps the Gradle daemon from inheriting this script's stdout, which would
-    # otherwise keep the caller waiting for EOF long after the build finished.
-    $build = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
-        -ArgumentList "/c", "`"$root\.toolchain\build.cmd`" > `"$log`" 2>&1"
-    if ($build.ExitCode -ne 0) { throw "build failed - read $log" }
-    $summary = Select-String -Path $log -Pattern 'BUILD (SUCCESSFUL|FAILED)' | Select-Object -Last 1
-    Write-Host "   $($summary.Line.Trim())"
-}
-
 Step 'Package'
 $src = Join-Path $root 'android\app\build\outputs\apk\debug\app-debug.apk'
-if (-not (Test-Path $src)) { throw "APK not found: $src" }
+if (-not (Test-Path $src)) { throw "APK not found: $src - run .toolchain\build.cmd first" }
+$built = (Get-Item $src).LastWriteTime
+if ($built -lt (Get-Date).AddMinutes(-30)) {
+    Write-Host "   WARNING: APK is from $built - build again if the sources changed" -ForegroundColor Yellow
+}
 $outDir = Join-Path $root '.toolchain\out'
 New-Item -ItemType Directory -Force $outDir | Out-Null
 Remove-Item (Join-Path $outDir '*.apk') -Force -ErrorAction SilentlyContinue
@@ -69,9 +64,7 @@ Write-Host "   $dest"
 Write-Host "   $size MB  sha256=$hash"
 
 Step 'Archive'
-$refresh = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
-    -ArgumentList "/c", "powershell -NoProfile -ExecutionPolicy Bypass -File `"$root\archive\scripts\refresh-archive.ps1`" > `"$root\.toolchain\refresh.log`" 2>&1"
-if ($refresh.ExitCode -ne 0) { throw 'archive refresh failed - read .toolchain\refresh.log' }
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'archive\scripts\refresh-archive.ps1') | Out-Host
 $patchCount = (Get-ChildItem (Join-Path $root 'archive\patches\on-1.0.7') -Filter *.patch | Measure-Object).Count
 Write-Host "   patches: $patchCount   manifest + bundle refreshed"
 
