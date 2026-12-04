@@ -145,6 +145,21 @@ MD → HU  VIDEO_FRAME 0x20001（持续）
 协议没有独立的关键帧请求消息，**重发 `HU_VIDEO_START`** 是官方车机的做法，也是本项目的实现
 （`requestKeyframe()`）。收到首帧前会重试，超时由 `ProjectionService` 的两个定时器控制（50s 请求、75s 放弃）。
 
+### 4.6 参考实现对照（carone，2026-12 核对）
+
+[carone](https://github.com/taksssss/carone) 是另一个「Android 当 CarLife 车机端」的开源实现，
+明确支持小米 CarWith。核对后与本项目相关的点：
+
+| 事项 | carone 的做法 | 本项目的处理 |
+|---|---|---|
+| 控制通道空闲 | `SO_TIMEOUT_MS=5000`，超时只代表「通道安静」，继续等 | 本田路径同样忽略空闲超时（1.0.7.14） |
+| 分辨率被改写 | `0x18052` 必须带 `DISABLE_RESOLUTION_OPTION=1`，否则车机按自己的策略改 `0x18007` 的宽 | 本田宿主已追加该能力（1.0.7.15） |
+| `0x18027` 统计信息 | `1=id, 2=CarLife 版本, 3=versionCode, 4=车机渠道号, 5=1, 6=0, 7=0` | 本田宿主补齐（1.0.7.15）；OPPO 仍只发 `{1:uuid}` |
+| 通知类消息 | `0x10018 / 0x1001b(心跳) / 0x10022(保活) / 0x10031/35/36 / 0x1006e` 只记日志、**不回包** | `onCmd` 的 `default` 分支已只记日志、不回包，行为一致 |
+| 入口 | `com.miui.carlink` + `...castfwk.usb.CarlifeAdbActivity` | 与本项目完全一致（独立验证） |
+
+> 只对照思路，未引入其代码：carone 是 GPL-3.0，CarWithin 是 AGPL-3.0，直接复制会改变许可义务。
+
 ---
 
 ## 5. 仪表输出

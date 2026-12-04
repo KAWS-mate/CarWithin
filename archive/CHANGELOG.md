@@ -109,6 +109,10 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   （日志 `SocketTimeoutException / Read timed out`，每次精确 10 秒）。本田路径改为把空闲视为正常。
   同时把本田缩放改为 STRETCH：CarWith 把画布夹到 1024×576，拉伸铺满仪表的 1024×608。
   `versionName 1.0.7.14 / versionCode 14`。
+- **吸收 carone 参考实现的两处细节**：按上游参考项目 carone 的做法，本田宿主在 0x18052 里追加
+  `DISABLE_RESOLUTION_OPTION=1`（否则车机按自己的分辨率策略改画布，正是 1024×608 被改成 1024×576 的原因）；
+  0x18027 补齐 `2=CarLife 版本、3=versionCode、4=车机渠道号` 等字段。OPPO 路径不变。
+  `versionName 1.0.7.15 / versionCode 15`。
 - 验证状态：**小米 CarWith 4.1 握手已在真机走通**（七通道、加密、画布、首帧均成功，2026-12-02 日志）；
   本田仪表：P2P 能被发现（`NWG150-C885B9`），连接与 PXC 准入仍待验证。
 
