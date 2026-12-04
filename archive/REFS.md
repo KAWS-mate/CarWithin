@@ -84,6 +84,21 @@ ad3dfdc  e73e459  86486cd  63cceec  0303315
 > 补丁序列由 `archive/scripts/refresh-archive.ps1` 重新生成，
 > 以 `archive/patches/on-1.0.7/MANIFEST.md` 为准（内含提交哈希与规模）。
 
+## 上游新版本跟踪
+
+| 上游版本 | 发布时间 | 与本分支的关系 |
+|---|---|---|
+| `android-v1.0.9` | 2026-12-03 | **未合并**。比本分支基线（`android-v1.0.7`）多出：BMS 多品牌只读接入、电池卡片与骑行记录、LAN 浏览器、CarLife 20/30/60 FPS、十余个新仪表档（极核 SE+/AE2/AE5i/AE4i Pro+、首驱 4.3/5/6.2、凯越 625X/450RR 曼岛Ⅱ、X-Cape 1200）、应用内更新安装。**上游安卓仍无本田 NWG150 支持**，那是本分支独有的改动。 |
+| `v1.0.9`（iOS） | 2026-12-03 | 同一发布，iOS 侧能力，与本分支无关 |
+
+迁移到 1.0.9 时的预期冲突点（按改动量排序）：`TailingConnection.java`、`StreamProfile.java`、
+`InstrumentOutput.kt`、`MirrorSession.java`、`ProjectionService.kt`、`MainActivity.kt`、
+`DeviceCatalog.java`、`build.gradle.kts`。本分支的 13 个补丁即迁移清单。
+
+> 直连 GitHub 的网络在 2026-12-03/04 不稳定（`git fetch` 多次 `Connection was reset`、
+> Python 直连超时）；查发布可用 GitHub API，取源码可用 Release 资产
+> `CarWithin-Android-1.0.9-source.zip`。
+
 ## 复现分支关系
 
 ```text
