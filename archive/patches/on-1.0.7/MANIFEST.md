@@ -20,6 +20,7 @@
 | 0012 | `0abfe79` | 流程固化：新增 release.ps1 一键发版，归档与文档列为每次必做项 | 5 files changed, 131 insertions(+), 4 deletions(-) |
 | 0013 | `3c68ccb` | 控制通道静默不再判死会话；本田改为拉伸铺满 1024×608；版本 1.0.7.14 | 5 files changed, 25 insertions(+), 11 deletions(-) |
 | 0014 | `175424a` | 吸收 carone 经验：本田声明 DISABLE_RESOLUTION_OPTION、补齐 0x18027 渠道信息；版本 1.0.7.15 | 3 files changed, 56 insertions(+), 39 deletions(-) |
+| 0015 | `fed66e1` | 锁屏保持 CPU 与 Wi-Fi：WAKE_LOCK + 高性能 Wi-Fi Lock；版本 1.0.7.16 | 3 files changed, 47 insertions(+), 2 deletions(-) |
 
 ## 重放
 
@@ -39,6 +40,7 @@ git am archive/patches/on-1.0.7/0011-08534dd.patch
 git am archive/patches/on-1.0.7/0012-0abfe79.patch
 git am archive/patches/on-1.0.7/0013-3c68ccb.patch
 git am archive/patches/on-1.0.7/0014-175424a.patch
+git am archive/patches/on-1.0.7/0015-fed66e1.patch
 ```
 
 补丁只包含 `android/` 下的代码与配置；`archive/`、`HANDOVER.md`、`DEVELOPMENT.md` 通过 git 历史归档，不重放。

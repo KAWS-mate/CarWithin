@@ -6,13 +6,13 @@
 
 | 项目 | 值 |
 |---|---|
-| 文件 | `CarWithin-1.0.7.15-xiaomi-honda.apk` |
+| 文件 | `CarWithin-1.0.7.16-xiaomi-honda.apk` |
 | 位置 | `.toolchain/out/`（不入库，见下方「为什么不提交二进制」） |
 | 大小 | 12.95 MB |
-| SHA-256 | `435523638F988DCE682396BC7E2B0467B333D8C5F0F4A93C7F83ACDCDF61C8D5` |
+| SHA-256 | `FB73F72C358AD5BE4E36AE62402061E71D2073F870188307E986F9794F582771` |
 | 包名 | `com.xmz28.carwithin.xiaomi` |
 | 应用名 | CarWithin 小米版 |
-| versionName / versionCode | 1.0.7.15 / 15 |
+| versionName / versionCode | 1.0.7.16 / 16 |
 | 构建类型 | debug（debug 签名，可直接侧载） |
 | 构建日期 | 2026-12-02 |
 | 源码 | 分支 `xiaomi/android-1.0.7`（含本田 NWG150 实验预设） |
@@ -20,9 +20,9 @@
 校验命令：
 
 ```powershell
-Get-FileHash .toolchain\out\CarWithin-1.0.7.15-xiaomi-honda.apk -Algorithm SHA256
+Get-FileHash .toolchain\out\CarWithin-1.0.7.16-xiaomi-honda.apk -Algorithm SHA256
 & .toolchain\android-sdk\build-tools\36.0.0\aapt2.exe dump badging `
-  .toolchain\out\CarWithin-1.0.7.15-xiaomi-honda.apk | Select-String '^package:|application-label:'
+  .toolchain\out\CarWithin-1.0.7.16-xiaomi-honda.apk | Select-String '^package:|application-label:'
 ```
 
 版本与哈希也可以让刷新脚本直接打印：
@@ -35,7 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File archive\scripts\refresh-arch
 
 | 产物 | 版本 | 状态 |
 |---|---|---|
-| `CarWithin-1.0.7.15-xiaomi-honda.apk`（当前） | 1.0.7.9（9） | 本田设备名按实车修正；版本号改为四位制 |
+| `CarWithin-1.0.7.16-xiaomi-honda.apk`（当前） | 1.0.7.9（9） | 本田设备名按实车修正；版本号改为四位制 |
 | `CarWithin-1.0.7-xiaomi-honda.apk`（vc8） | 1.0.7（8） | 修正 `NWG150-C885B9` 匹配；SHA-256 `DCCCCADE…` |
 | `CarWithin-1.0.7-xiaomi-honda.apk`（vc7） | 1.0.7（7） | P2P 发现日志 + 未匹配列出 + 直连网关 |
 | `CarWithin-1.0.7-xiaomi-honda.apk`（vc5/6） | 1.0.7（5/6） | 首版本田支持 / 诊断增强 |

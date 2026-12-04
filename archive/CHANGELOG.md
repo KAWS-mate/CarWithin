@@ -113,6 +113,10 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   `DISABLE_RESOLUTION_OPTION=1`（否则车机按自己的分辨率策略改画布，正是 1024×608 被改成 1024×576 的原因）；
   0x18027 补齐 `2=CarLife 版本、3=versionCode、4=车机渠道号` 等字段。OPPO 路径不变。
   `versionName 1.0.7.15 / versionCode 15`。
+- **锁屏保持 CPU 与 Wi-Fi**：真机验证发现锁屏后约数十秒会 `SocketException / Software caused connection abort`，
+  原因是息屏后 CPU 挂起与 Wi-Fi 省电，编码与仪表 socket 被搁置。服务在会话运行期间持有
+  `PARTIAL_WAKE_LOCK` 与 `WIFI_MODE_FULL_HIGH_PERF` Wi-Fi Lock，空闲时释放；清单新增 `WAKE_LOCK`。
+  `versionName 1.0.7.16 / versionCode 16`。
 - 验证状态：**小米 CarWith 4.1 握手已在真机走通**（七通道、加密、画布、首帧均成功，2026-12-02 日志）；
   本田仪表：P2P 能被发现（`NWG150-C885B9`），连接与 PXC 准入仍待验证。
 
