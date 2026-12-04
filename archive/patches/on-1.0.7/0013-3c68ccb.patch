@@ -1,0 +1,121 @@
+From 3c68ccb941837e9cb52bf5726650fb5b251220cf Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Fri, 4 Dec 2026 10:51:32 +0800
+Subject: [PATCH 13/13] =?UTF-8?q?=E6=8E=A7=E5=88=B6=E9=80=9A=E9=81=93?=
+ =?UTF-8?q?=E9=9D=99=E9=BB=98=E4=B8=8D=E5=86=8D=E5=88=A4=E6=AD=BB=E4=BC=9A?=
+ =?UTF-8?q?=E8=AF=9D=EF=BC=9B=E6=9C=AC=E7=94=B0=E6=94=B9=E4=B8=BA=E6=8B=89?=
+ =?UTF-8?q?=E4=BC=B8=E9=93=BA=E6=BB=A1=201024=C3=97608=EF=BC=9B=E7=89=88?=
+ =?UTF-8?q?=E6=9C=AC=201.0.7.14?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                         |  4 ++--
+ .../java/com/example/carwithin/StreamProfile.java    |  7 ++++---
+ .../com/example/carwithin/TailingConnection.java     | 11 ++++++++++-
+ .../test/java/com/example/carwithin/ProfileTest.java |  2 +-
+ android/tools/release.ps1                            | 12 ++++++++----
+ 5 files changed, 25 insertions(+), 11 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 19f7b24..8cc15b1 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 13
+-        versionName = "1.0.7.13"
++        versionCode = 14
++        versionName = "1.0.7.14"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/StreamProfile.java b/android/app/src/main/java/com/example/carwithin/StreamProfile.java
+index e72b5a2..02fa7c9 100644
+--- a/android/app/src/main/java/com/example/carwithin/StreamProfile.java
++++ b/android/app/src/main/java/com/example/carwithin/StreamProfile.java
+@@ -32,9 +32,10 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
+     public static StreamProfile tailing43(){return new StreamProfile(480,272,20,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.TAILING_TCP);}
+     public static StreamProfile zeeho62(){return new StreamProfile(1024,480,25,2500000,0,Scale.FIT,Codec.H264,80,Transport.ZEEHO_TCP);}
+     /** Honda China 7-inch dash (NWG150 / NS150LA): the dash negotiates 1024×608 in its 0x10 media
+-     *  configuration, so the preset matches it and CarLife is asked for the same canvas — the stream
+-     *  then needs no rescaling at either end. 4 Mbps, Baseline L3.1. */
+-    public static StreamProfile hondaNwg150(){return new StreamProfile(1024,608,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.HONDA_TCP);}
++     *  configuration, while CarWith clamps the CarLife canvas to 1024×576, so the preset asks for the
++     *  dash size and stretches the source to fill it (5% vertical, invisible in practice).
++     *  4 Mbps, Baseline L3.1. */
++    public static StreamProfile hondaNwg150(){return new StreamProfile(1024,608,30,4000000,0,Scale.STRETCH,Codec.H264,80,Transport.HONDA_TCP);}
+     public String label(){return transport==Transport.HONDA_TCP?"本田 7 寸 H.264 / PXC（实验）":transport==Transport.ZEEHO_TCP?"极核 6.2 寸 H.264 / TCP":transport==Transport.TAILING_TCP?"台铃 4.3 寸 JPEG / TCP":codec==Codec.JPEG?"九号 4.3 寸 JPEG（测试）":transport==Transport.KCP?"九号 7 寸 H.264 / KCP（实验）":"九号 H.264";}
+     public String encode(){return width+","+height+","+fps+","+bitrate+","+rotation+","+scale.ordinal()+","+codec.ordinal()+","+jpegQuality+","+transport.ordinal();}
+     public static StreamProfile decode(String text) {
+diff --git a/android/app/src/main/java/com/example/carwithin/TailingConnection.java b/android/app/src/main/java/com/example/carwithin/TailingConnection.java
+index 9bfd189..2b788ec 100644
+--- a/android/app/src/main/java/com/example/carwithin/TailingConnection.java
++++ b/android/app/src/main/java/com/example/carwithin/TailingConnection.java
+@@ -113,7 +113,16 @@ final class TailingConnection implements AutoCloseable {
+             if(port==10921) { auxiliary(s);return; }
+             InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
+             while(!closed) {
+-                TailingProtocol.Message m=TailingProtocol.read(in,lenientTag());int cmd=m.command();String response=null;boolean reply=true;
++                TailingProtocol.Message m;
++                try {
++                    m=TailingProtocol.read(in,lenientTag());
++                } catch(java.net.SocketTimeoutException idle) {
++                    // After the handshake the dash goes quiet on 10922/10920 and only pulls frames
++                    // on the video socket. A silent control channel is normal, not a failure.
++                    if(!honda())throw idle;
++                    continue;
++                }
++                int cmd=m.command();String response=null;boolean reply=true;
+                 switch(cmd) {
+                     case 0x10000:case 0x20000:case 0x10740:case 0x10040:case 0x70000000:break;
+                     case 0x10690:case 0x10780:case 0x103e0:
+diff --git a/android/app/src/test/java/com/example/carwithin/ProfileTest.java b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+index 3dceb02..08e2c00 100644
+--- a/android/app/src/test/java/com/example/carwithin/ProfileTest.java
++++ b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+@@ -60,7 +60,7 @@ public class ProfileTest {
+     }
+     @Test public void hondaPresetSpeaksPxcWithH264AndRecognisesItsHotspotNames() {
+         StreamProfile honda=StreamProfile.hondaNwg150();
+-        assertEquals(new StreamProfile(1024,608,30,4000000,0,StreamProfile.Scale.FIT,
++        assertEquals(new StreamProfile(1024,608,30,4000000,0,StreamProfile.Scale.STRETCH,
+             StreamProfile.Codec.H264,80,StreamProfile.Transport.HONDA_TCP),honda);
+         assertEquals(honda,StreamProfile.decode(honda.encode()));
+         assertEquals(31,honda.avcLevel());
+diff --git a/android/tools/release.ps1 b/android/tools/release.ps1
+index 7fd8636..dd16d2d 100644
+--- a/android/tools/release.ps1
++++ b/android/tools/release.ps1
+@@ -46,8 +46,11 @@ Write-Host "   target: $versionName ($versionCode) -> $apkName"
+ if (-not $SkipBuild) {
+     Step 'Build'
+     $log = Join-Path $root '.toolchain\build-release.log'
+-    & cmd /c "`"$root\.toolchain\build.cmd`" > `"$log`" 2>&1"
+-    if ($LASTEXITCODE -ne 0) { throw "build failed - read $log" }
++    # Start-Process keeps the Gradle daemon from inheriting this script's stdout, which would
++    # otherwise keep the caller waiting for EOF long after the build finished.
++    $build = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
++        -ArgumentList "/c", "`"$root\.toolchain\build.cmd`" > `"$log`" 2>&1"
++    if ($build.ExitCode -ne 0) { throw "build failed - read $log" }
+     $summary = Select-String -Path $log -Pattern 'BUILD (SUCCESSFUL|FAILED)' | Select-Object -Last 1
+     Write-Host "   $($summary.Line.Trim())"
+ }
+@@ -66,8 +69,9 @@ Write-Host "   $dest"
+ Write-Host "   $size MB  sha256=$hash"
+ 
+ Step 'Archive'
+-& cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$root\archive\scripts\refresh-archive.ps1`" > `"$root\.toolchain\refresh.log`" 2>&1"
+-if ($LASTEXITCODE -ne 0) { throw 'archive refresh failed - read .toolchain\refresh.log' }
++$refresh = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
++    -ArgumentList "/c", "powershell -NoProfile -ExecutionPolicy Bypass -File `"$root\archive\scripts\refresh-archive.ps1`" > `"$root\.toolchain\refresh.log`" 2>&1"
++if ($refresh.ExitCode -ne 0) { throw 'archive refresh failed - read .toolchain\refresh.log' }
+ $patchCount = (Get-ChildItem (Join-Path $root 'archive\patches\on-1.0.7') -Filter *.patch | Measure-Object).Count
+ Write-Host "   patches: $patchCount   manifest + bundle refreshed"
+ 
+-- 
+2.55.0.windows.2
+

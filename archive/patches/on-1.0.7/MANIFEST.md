@@ -17,6 +17,8 @@
 | 0009 | `816398a` | 本田改用凭据加入 P2P：SSID+密码，失败回退 WPS；新增仪表热点设置；版本 1.0.7.11 | 6 files changed, 116 insertions(+), 16 deletions(-) |
 | 0010 | `afa8210` | 本田出画修正：按协商画布铺满、暂停拉流不断会话；品牌日志文案；版本 1.0.7.12 | 5 files changed, 56 insertions(+), 28 deletions(-) |
 | 0011 | `08534dd` | CarLife 画布对齐仪表：本田请求 1024×608，预设同步；版本 1.0.7.13 | 6 files changed, 30 insertions(+), 18 deletions(-) |
+| 0012 | `0abfe79` | 流程固化：新增 release.ps1 一键发版，归档与文档列为每次必做项 | 5 files changed, 131 insertions(+), 4 deletions(-) |
+| 0013 | `3c68ccb` | 控制通道静默不再判死会话；本田改为拉伸铺满 1024×608；版本 1.0.7.14 | 5 files changed, 25 insertions(+), 11 deletions(-) |
 
 ## 重放
 
@@ -33,6 +35,8 @@ git am archive/patches/on-1.0.7/0008-783401e.patch
 git am archive/patches/on-1.0.7/0009-816398a.patch
 git am archive/patches/on-1.0.7/0010-afa8210.patch
 git am archive/patches/on-1.0.7/0011-08534dd.patch
+git am archive/patches/on-1.0.7/0012-0abfe79.patch
+git am archive/patches/on-1.0.7/0013-3c68ccb.patch
 ```
 
 补丁只包含 `android/` 下的代码与配置；`archive/`、`HANDOVER.md`、`DEVELOPMENT.md` 通过 git 历史归档，不重放。
