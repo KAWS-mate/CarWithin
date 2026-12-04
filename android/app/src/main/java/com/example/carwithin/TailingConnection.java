@@ -113,7 +113,16 @@ final class TailingConnection implements AutoCloseable {
             if(port==10921) { auxiliary(s);return; }
             InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
             while(!closed) {
-                TailingProtocol.Message m=TailingProtocol.read(in,lenientTag());int cmd=m.command();String response=null;boolean reply=true;
+                TailingProtocol.Message m;
+                try {
+                    m=TailingProtocol.read(in,lenientTag());
+                } catch(java.net.SocketTimeoutException idle) {
+                    // After the handshake the dash goes quiet on 10922/10920 and only pulls frames
+                    // on the video socket. A silent control channel is normal, not a failure.
+                    if(!honda())throw idle;
+                    continue;
+                }
+                int cmd=m.command();String response=null;boolean reply=true;
                 switch(cmd) {
                     case 0x10000:case 0x20000:case 0x10740:case 0x10040:case 0x70000000:break;
                     case 0x10690:case 0x10780:case 0x103e0:

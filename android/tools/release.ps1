@@ -46,8 +46,11 @@ Write-Host "   target: $versionName ($versionCode) -> $apkName"
 if (-not $SkipBuild) {
     Step 'Build'
     $log = Join-Path $root '.toolchain\build-release.log'
-    & cmd /c "`"$root\.toolchain\build.cmd`" > `"$log`" 2>&1"
-    if ($LASTEXITCODE -ne 0) { throw "build failed - read $log" }
+    # Start-Process keeps the Gradle daemon from inheriting this script's stdout, which would
+    # otherwise keep the caller waiting for EOF long after the build finished.
+    $build = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
+        -ArgumentList "/c", "`"$root\.toolchain\build.cmd`" > `"$log`" 2>&1"
+    if ($build.ExitCode -ne 0) { throw "build failed - read $log" }
     $summary = Select-String -Path $log -Pattern 'BUILD (SUCCESSFUL|FAILED)' | Select-Object -Last 1
     Write-Host "   $($summary.Line.Trim())"
 }
@@ -66,8 +69,9 @@ Write-Host "   $dest"
 Write-Host "   $size MB  sha256=$hash"
 
 Step 'Archive'
-& cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File `"$root\archive\scripts\refresh-archive.ps1`" > `"$root\.toolchain\refresh.log`" 2>&1"
-if ($LASTEXITCODE -ne 0) { throw 'archive refresh failed - read .toolchain\refresh.log' }
+$refresh = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
+    -ArgumentList "/c", "powershell -NoProfile -ExecutionPolicy Bypass -File `"$root\archive\scripts\refresh-archive.ps1`" > `"$root\.toolchain\refresh.log`" 2>&1"
+if ($refresh.ExitCode -ne 0) { throw 'archive refresh failed - read .toolchain\refresh.log' }
 $patchCount = (Get-ChildItem (Join-Path $root 'archive\patches\on-1.0.7') -Filter *.patch | Measure-Object).Count
 Write-Host "   patches: $patchCount   manifest + bundle refreshed"
 

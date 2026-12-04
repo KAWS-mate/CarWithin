@@ -17,8 +17,8 @@ android {
         targetSdk = 36
         // Local build numbering: every build bumps versionCode and appends it as the fourth
         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
-        versionCode = 13
-        versionName = "1.0.7.13"
+        versionCode = 14
+        versionName = "1.0.7.14"
 
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
 
