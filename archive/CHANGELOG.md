@@ -147,3 +147,6 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   改为优先拉起 `com.miui.carlink.castfwk.usb.CarlifeAdbActivity`（真机验证可进「百度 CarLife 无线连接」），
   再依次回退到 action、`com.carwith.launcher` 设置页与桌面图标。
   `versionName 1.0.10.19 / versionCode 19`。
+- **新增「复制日志」（1.0.10.20）**：诊断页「连接日志」标题行加入复制按钮，一键把全部日志写入剪贴板，
+  并自动附上版本号、机型、Android 版本、当前输出档位与状态，方便直接粘贴反馈。
+  `versionName 1.0.10.20 / versionCode 20`。

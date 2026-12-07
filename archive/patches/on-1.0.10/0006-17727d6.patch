@@ -1,0 +1,70 @@
+From 17727d65ee4ca56b4c9b749d5213efacb2ce982f Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Mon, 7 Dec 2026 14:27:22 +0800
+Subject: [PATCH 6/6] =?UTF-8?q?=E6=96=B0=E5=A2=9E=E5=A4=8D=E5=88=B6?=
+ =?UTF-8?q?=E6=97=A5=E5=BF=97=EF=BC=9A=E4=B8=80=E9=94=AE=E5=A4=8D=E5=88=B6?=
+ =?UTF-8?q?=E5=85=A8=E9=83=A8=E6=97=A5=E5=BF=97=E5=B9=B6=E9=99=84=E7=89=88?=
+ =?UTF-8?q?=E6=9C=AC=E4=B8=8E=E6=9C=BA=E5=9E=8B?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+诊断页「连接日志」标题行加入「复制日志」按钮，复制内容为：
+CarWithin 小米版 <versionName>（<versionCode>）
+<机型> · Android <版本>
+输出：<档位> · 状态：<状态>
+
+<全部日志，每行一条>
+复制后 Toast 提示条数。版本 1.0.10.20 / versionCode 20
+---
+ android/app/build.gradle.kts                   |  4 ++--
+ .../java/com/example/carwithin/MainActivity.kt | 18 ++++++++++++++++++
+ 2 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 1aed566..8e69cca 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = 19
+-        versionName = "1.0.10.19"
++        versionCode = 20
++        versionName = "1.0.10.20"
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+index 99b2058..a20f0cf 100644
+--- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
++++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+@@ -604,6 +604,24 @@ class MainActivity : ComponentActivity() {
+                                         }
+                                     }
+                                     Group("连接日志") {
++                                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
++                                            verticalAlignment = Alignment.CenterVertically) {
++                                            Text("${state.logs.size} 条 · 复制时带上版本与机型",
++                                                style = MaterialTheme.typography.bodySmall,
++                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                                modifier = Modifier.weight(1f))
++                                            TextButton(onClick = {
++                                                val header = "CarWithin 小米版 ${BuildConfig.VERSION_NAME}"
++                                                    .plus("（${BuildConfig.VERSION_CODE}）\n")
++                                                    .plus("${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n")
++                                                    .plus("输出：${state.model.title} · 状态：${state.output}\n\n")
++                                                getSystemService(android.content.ClipboardManager::class.java)
++                                                    .setPrimaryClip(android.content.ClipData.newPlainText(
++                                                        "CarWithin 日志", header + state.logs.joinToString("\n")))
++                                                android.widget.Toast.makeText(this@MainActivity,
++                                                    "已复制 ${state.logs.size} 条日志", android.widget.Toast.LENGTH_SHORT).show()
++                                            }) { Text("复制日志") }
++                                        }
+                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
+                                         else state.logs.forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                             style = MaterialTheme.typography.bodySmall) }
+-- 
+2.55.0.windows.2
+
