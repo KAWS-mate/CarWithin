@@ -11,6 +11,12 @@ import javax.net.ssl.HttpsURLConnection
 
 internal object AndroidUpdates {
     const val REPO = "https://github.com/xmz28/CarWithin"
+    /**
+     * False for builds shipped under their own application id (the Xiaomi variant).
+     * Those install next to the official release, so the official APK is not an update for them.
+     */
+    val selfHosted: Boolean get() = BuildConfig.APPLICATION_ID == BuildConfig.OFFICIAL_APPLICATION_ID
+
     private const val API = "https://api.github.com/repos/xmz28/CarWithin/releases"
     private const val MANIFEST = "update.json"
     private const val DAY = 24 * 60 * 60 * 1000L
@@ -40,6 +46,7 @@ internal object AndroidUpdates {
     private data class Candidate(val release: Release, val assets: JSONArray, val published: String)
 
     fun isDue(context: Context): Boolean {
+        if (!selfHosted) return false
         val prefs = context.getSharedPreferences("android_updates", Context.MODE_PRIVATE)
         val previous = prefs.getLong("last_check", 0)
         val now = System.currentTimeMillis()
@@ -76,6 +83,7 @@ internal object AndroidUpdates {
     }
 
     suspend fun inspect(): Update? = withContext(Dispatchers.IO) {
+        if (!selfHosted) return@withContext null
         var firstFailure: Exception? = null
         val updates = candidates().mapNotNull { entry ->
             try {

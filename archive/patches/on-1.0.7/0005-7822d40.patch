@@ -1,0 +1,152 @@
+From 7822d40ac8be3c6e6b4e10ccfb96f40dd48972dd Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 12:19:02 +0800
+Subject: [PATCH 05/15] =?UTF-8?q?=E4=BB=AA=E8=A1=A8=E5=8F=91=E7=8E=B0?=
+ =?UTF-8?q?=E6=8E=92=E6=9F=A5=EF=BC=9A=E8=AE=B0=E5=BD=95=20P2P=20=E5=8F=91?=
+ =?UTF-8?q?=E7=8E=B0=E7=BB=93=E6=9E=9C=E3=80=81=E5=88=97=E5=87=BA=E6=9C=AA?=
+ =?UTF-8?q?=E5=8C=B9=E9=85=8D=E8=AE=BE=E5=A4=87=E3=80=81=E6=96=B0=E5=A2=9E?=
+ =?UTF-8?q?=E7=9B=B4=E8=BF=9E=20Wi-Fi=20=E7=BD=91=E5=85=B3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 +-
+ .../com/example/carwithin/MainActivity.kt     | 20 ++++++---
+ .../com/example/carwithin/P2pController.java  | 10 +++++
+ .../example/carwithin/ProjectionService.kt    | 45 +++++++++++++++++++
+ 4 files changed, 70 insertions(+), 9 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 52dd09a..41795de 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -15,8 +15,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        // versionCode 6: 200-entry timestamped log ring + clipboard export for field diagnostics.
+-        versionCode = 6
++        // versionCode 7: shows every discovered P2P peer and adds a direct Wi-Fi gateway route.
++        versionCode = 7
+         versionName = "1.0.7"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+index 7d46778..382df9b 100644
+--- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
++++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+@@ -673,13 +673,19 @@ class MainActivity : ComponentActivity() {
+                         open("package:$packageName", android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                     }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("打开应用权限设置") }
+                 }
+-                state.peers.filter { state.model.matches(it.deviceName) }
+-                    .sortedBy { it.deviceName.orEmpty() }.forEach { device ->
+-                        Rule()
+-                        Setting(ImageVector.vectorResource(R.drawable.ic_output_screen), Indigo, device.deviceName.orEmpty(), device.deviceAddress.orEmpty()) {
+-                            service.connect(device)
+-                        }
+-                    }
++                state.peers.sortedBy { it.deviceName.orEmpty() }.forEach { device ->
++                    Rule()
++                    val matched = state.model.matches(device.deviceName)
++                    // Unmatched peers are still listed (greyed): "nothing in the list" and
++                    // "the dash advertises a different P2P name" must be told apart.
++                    Setting(ImageVector.vectorResource(R.drawable.ic_output_screen), Indigo,
++                        device.deviceName.orEmpty(),
++                        if (matched) device.deviceAddress.orEmpty() else "未匹配「${state.model.title}」",
++                        enabled = matched) { service.connect(device) }
++                }
++                Rule()
++                Setting(Icons.Outlined.Build, Orange, "直连当前 Wi-Fi 网关",
++                    service.wifiGateway() ?: "未连接 Wi-Fi") { service.connectDirect() }
+             }
+             if (state.connected || state.connecting) {
+                 Rule()
+diff --git a/android/app/src/main/java/com/example/carwithin/P2pController.java b/android/app/src/main/java/com/example/carwithin/P2pController.java
+index 7b5c90a..1b73040 100644
+--- a/android/app/src/main/java/com/example/carwithin/P2pController.java
++++ b/android/app/src/main/java/com/example/carwithin/P2pController.java
+@@ -30,6 +30,8 @@ public final class P2pController {
+     private Route route;
+     private int generation, verification;
+     private boolean closed, connecting, awaitingGroup;
++    /** Last peer list we pushed to the log, so discovery does not spam one line per refresh. */
++    private String lastPeerSummary = "";
+     private final BroadcastReceiver receiver=new BroadcastReceiver() {
+         @Override public void onReceive(Context c, Intent i) {
+             String a=i.getAction();
+@@ -83,6 +85,14 @@ public final class P2pController {
+         if(ready())manager.requestPeers(channel,list->{
+             if(closed)return;
+             listener.peers(new ArrayList<>(list.getDeviceList()));
++            // Log the raw discovery result: the P2P device name is often not the hotspot SSID,
++            // so an empty instrument list has to be distinguished from an empty discovery.
++            String summary="";
++            for(WifiP2pDevice device:list.getDeviceList()) summary+=device.deviceName+" ["+device.deviceAddress+"] ";
++            if(!summary.equals(lastPeerSummary)) {
++                lastPeerSummary=summary;
++                listener.log(summary.isEmpty()?"P2P 未发现任何设备":("P2P 发现 "+list.getDeviceList().size()+" 台："+summary.trim()));
++            }
+             if(!connecting && route==null)listener.connectionStatus(
+                     list.getDeviceList().isEmpty()?"正在查找设备，请确认仪表已开启投屏":"请选择要连接的仪表",false);
+         });
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index d9a9765..18955af 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -116,6 +116,51 @@ class ProjectionService : Service() {
+ 
+     internal fun scan() = p2p.scan()
+ 
++    /** IPv4 gateway of the Wi-Fi the phone is currently joined to, or null. */
++    internal fun wifiGateway(): String? = directRoute()?.remote()?.hostAddress
++
++    /**
++     * Route straight over the current Wi-Fi instead of Wi-Fi Direct.
++     *
++     * <p>For dashboards that only expose a plain hotspot (no P2P peer), the user joins the dash's
++     * network in system settings; the dash sits in the gateway role, so its address is the default
++     * gateway of that network. Honda dashes are documented to do exactly that.
++     */
++    private fun directRoute(): P2pController.Route? {
++        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return null
++        for (network in cm.allNetworks) {
++            val caps = cm.getNetworkCapabilities(network) ?: continue
++            if (!caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue
++            val link = cm.getLinkProperties(network) ?: continue
++            val gateway = link.routes.firstOrNull { it.isDefaultRoute }?.gateway as? java.net.Inet4Address ?: continue
++            val local = link.linkAddresses.map { it.address }
++                .filterIsInstance<java.net.Inet4Address>().firstOrNull() ?: continue
++            val target = runCatching { Target("direct", "02:00:00:00:00:01") }.getOrNull() ?: continue
++            return P2pController.Route(target, link.interfaceName ?: "", local, gateway, network)
++        }
++        return null
++    }
++
++    /** Connect to the current Wi-Fi gateway (the dash) without Wi-Fi Direct. */
++    internal fun connectDirect(): Boolean {
++        val next = directRoute()
++        if (next == null) {
++            record("直连失败：未连接 Wi-Fi 或该网络没有 IPv4 网关")
++            return false
++        }
++        // Leave any P2P route first: p2p.disconnect() clears route and pushes connected=false.
++        p2p.disconnect()
++        if (output != null) stopOutput()
++        route = next
++        mutableState.update {
++            it.copy(connected = true, connecting = false,
++                connection = "直连仪表 " + (next.remote().hostAddress ?: ""))
++        }
++        record("直连仪表 ${next.remote().hostAddress}（${next.iface()}）")
++        if (source != null) startOutput(false)
++        return true
++    }
++
+     internal fun selectModel(model: InstrumentModel) {
+         if (state.value.connecting || route != null || needsVehicleNavigation) return
+         mutableState.update { it.copy(model = model) }
+-- 
+2.55.0.windows.2
+

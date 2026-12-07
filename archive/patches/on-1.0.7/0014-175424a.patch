@@ -1,0 +1,186 @@
+From 175424abd6aee98a348743874322f5b00996661b Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Fri, 4 Dec 2026 11:23:20 +0800
+Subject: [PATCH 14/15] =?UTF-8?q?=E5=90=B8=E6=94=B6=20carone=20=E7=BB=8F?=
+ =?UTF-8?q?=E9=AA=8C=EF=BC=9A=E6=9C=AC=E7=94=B0=E5=A3=B0=E6=98=8E=20DISABL?=
+ =?UTF-8?q?E=5FRESOLUTION=5FOPTION=E3=80=81=E8=A1=A5=E9=BD=90=200x18027=20?=
+ =?UTF-8?q?=E6=B8=A0=E9=81=93=E4=BF=A1=E6=81=AF=EF=BC=9B=E7=89=88=E6=9C=AC?=
+ =?UTF-8?q?=201.0.7.15?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 +-
+ .../carwithin/vendor/carlife/CarLifeLink.java | 32 ++++++++--
+ android/tools/release.ps1                     | 59 ++++++++-----------
+ 3 files changed, 56 insertions(+), 39 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 8cc15b1..358ccfd 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 14
+-        versionName = "1.0.7.14"
++        versionCode = 15
++        versionName = "1.0.7.15"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java b/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+index bbc554d..25fa3fa 100644
+--- a/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
++++ b/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+@@ -572,8 +572,7 @@ public final class CarLifeLink {
+                     return;
+                 }
+                 sendCmd(MSG_RECEIVER_INFO, receiverInfo());
+-                sendCmd(MSG_RECEIVER_ID, new Proto.Writer()
+-                        .str(1, UUID.randomUUID().toString()).toByteArray());
++                sendCmd(MSG_RECEIVER_ID, receiverStatistics());
+                 askContentEncryption();
+                 break;
+             }
+@@ -690,9 +689,19 @@ public final class CarLifeLink {
+     private void askContentEncryption() {
+         try {
+             Proto.Writer feature = new Proto.Writer().str(1, "CONTENT_ENCRYPTION").int32(2, 1);
+-            Proto.Writer body = new Proto.Writer().int32(1, 1).message(2, feature.toByteArray());
++            // Honda dashes keep their own resolution policy unless it is explicitly disabled, which is
++            // why a requested 1024×608 came back as 1024×576. Same option the reference PXC client sends.
++            Proto.Writer resolution = host.officialDeviceInfo()
++                    ? new Proto.Writer().str(1, "DISABLE_RESOLUTION_OPTION").int32(2, 1)
++                    : null;
++            Proto.Writer body = new Proto.Writer().int32(1, resolution == null ? 1 : 2)
++                    .message(2, feature.toByteArray());
++            if (resolution != null) {
++                body.message(2, resolution.toByteArray());
++            }
+             sendCmd(MSG_FEATURES, body.toByteArray());
+-            state("已声明内容加密能力");
++            state(resolution == null ? "已声明内容加密能力" : "已声明内容加密与固定分辨率能力");
++            d("能力声明：" + (resolution == null ? "CONTENT_ENCRYPTION" : "CONTENT_ENCRYPTION + DISABLE_RESOLUTION_OPTION"));
+         } catch (IOException e) {
+             d("发送能力声明失败：" + e);
+         }
+@@ -705,6 +714,21 @@ public final class CarLifeLink {
+      * 官方 CarlifeDeviceInfo 的字段号是 1=os 2=board 3=bootloader 4=brand 5=cpu_abi … 13=manufacturer
+      * 14=model 15=product；Xiaomi CarWith 更严格，因此只在严格宿主上改用官方字段，不改动已验证的 OPPO 路径。
+      */
++    /**
++     * HU 统计信息（MSG_RECEIVER_ID / 0x18027）。
++     *
++     * <p>旧实现只发 `{1:uuid}`，OPPO 的 Car+ 能接受。本田车机会读第 4 字段的车机渠道号，
++     * 因此本田宿主按参考实现补齐：`1=id, 2=CarLife 版本, 3=versionCode, 4=渠道号, 5=1, 6=0, 7=0`。
++     */
++    private byte[] receiverStatistics() {
++        Proto.Writer writer = new Proto.Writer().str(1, UUID.randomUUID().toString());
++        if (host.officialDeviceInfo()) {
++            writer.str(2, "4.1.9.3").int32(3, 1).str(4, "20011100")
++                    .int32(5, 1).int32(6, 0).int32(7, 0);
++        }
++        return writer.toByteArray();
++    }
++
+     private byte[] receiverInfo() {
+         if (!host.officialDeviceInfo()) {
+             return new Proto.Writer()
+diff --git a/android/tools/release.ps1 b/android/tools/release.ps1
+index dd16d2d..f0de4a7 100644
+--- a/android/tools/release.ps1
++++ b/android/tools/release.ps1
+@@ -1,29 +1,32 @@
+-﻿# One release cycle for this fork: bump version -> build -> package -> refresh archive,
++﻿# One release cycle for this fork: bump version -> (build) -> package -> refresh archive,
+ # then print the archive/documentation snippets that still need a human sentence.
+ #
+-# What it does automatically
+-#   1. android/tools/bump-version.ps1          versionCode +1, versionName <base>.<code>
+-#   2. .toolchain\build.cmd                    testDebugUnitTest lintDebug assembleDebug
+-#   3. copy the APK to .toolchain/out          CarWithin-<versionName>-xiaomi-honda.apk
+-#   4. archive/scripts/refresh-archive.ps1     patches + MANIFEST + bundle
++# The build is intentionally NOT run from here. Nesting a cmd/gradle invocation inside a
++# PowerShell script whose stdout is redirected is unreliable on Windows: the Gradle daemon
++# inherits the pipe and the caller waits for EOF long after the build finished. Run it first:
++#
++#   .toolchain\build.cmd                     (or: cmd /c ".toolchain\build.cmd > log 2>&1")
++#
++# then:
++#
++#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话"
++#   powershell ... -SkipBump                 # reuse the current version (after a failed build)
+ #
+-# What it prints for you to paste (deliberately not auto-written: wording matters)
+-#   - CHANGELOG bullet
+-#   - ARTIFACTS "current artefact" block
+-#   - REFS release row
++# What it does
++#   1. android/tools/bump-version.ps1          versionCode +1, versionName <base>.<code>
++#   2. copy the built APK to .toolchain/out    CarWithin-<versionName>-xiaomi-honda.apk
++#   3. archive/scripts/refresh-archive.ps1     patches + MANIFEST + bundle
+ #
+-# Usage:
+-#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "本田出画修正"
+-#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "..." -SkipBuild
++# What it prints for you to paste (wording matters, so it is not auto-written)
++#   - CHANGELOG bullet, ARTIFACTS block, REFS release row
+ #
+-# The -SkipBuild/-SkipBump switches exist for re-running the packaging/archive half after a
+-# failed build without burning another version number.
++# NOTE: this file is UTF-8 **with BOM** on purpose - Windows PowerShell 5.1 reads BOM-less
++# files as GBK and mangles the Chinese table headers below.
+ 
+ [CmdletBinding()]
+ param(
+     [string]$Note = '',
+-    [switch]$SkipBump,
+-    [switch]$SkipBuild
++    [switch]$SkipBump
+ )
+ 
+ $ErrorActionPreference = 'Stop'
+@@ -43,21 +46,13 @@ $versionCode = [regex]::Match($gradle, 'versionCode\s*=\s*(\d+)').Groups[1].Valu
+ $apkName = "CarWithin-$versionName-xiaomi-honda.apk"
+ Write-Host "   target: $versionName ($versionCode) -> $apkName"
+ 
+-if (-not $SkipBuild) {
+-    Step 'Build'
+-    $log = Join-Path $root '.toolchain\build-release.log'
+-    # Start-Process keeps the Gradle daemon from inheriting this script's stdout, which would
+-    # otherwise keep the caller waiting for EOF long after the build finished.
+-    $build = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
+-        -ArgumentList "/c", "`"$root\.toolchain\build.cmd`" > `"$log`" 2>&1"
+-    if ($build.ExitCode -ne 0) { throw "build failed - read $log" }
+-    $summary = Select-String -Path $log -Pattern 'BUILD (SUCCESSFUL|FAILED)' | Select-Object -Last 1
+-    Write-Host "   $($summary.Line.Trim())"
+-}
+-
+ Step 'Package'
+ $src = Join-Path $root 'android\app\build\outputs\apk\debug\app-debug.apk'
+-if (-not (Test-Path $src)) { throw "APK not found: $src" }
++if (-not (Test-Path $src)) { throw "APK not found: $src - run .toolchain\build.cmd first" }
++$built = (Get-Item $src).LastWriteTime
++if ($built -lt (Get-Date).AddMinutes(-30)) {
++    Write-Host "   WARNING: APK is from $built - build again if the sources changed" -ForegroundColor Yellow
++}
+ $outDir = Join-Path $root '.toolchain\out'
+ New-Item -ItemType Directory -Force $outDir | Out-Null
+ Remove-Item (Join-Path $outDir '*.apk') -Force -ErrorAction SilentlyContinue
+@@ -69,9 +64,7 @@ Write-Host "   $dest"
+ Write-Host "   $size MB  sha256=$hash"
+ 
+ Step 'Archive'
+-$refresh = Start-Process -FilePath "cmd.exe" -Wait -PassThru -NoNewWindow `
+-    -ArgumentList "/c", "powershell -NoProfile -ExecutionPolicy Bypass -File `"$root\archive\scripts\refresh-archive.ps1`" > `"$root\.toolchain\refresh.log`" 2>&1"
+-if ($refresh.ExitCode -ne 0) { throw 'archive refresh failed - read .toolchain\refresh.log' }
++& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'archive\scripts\refresh-archive.ps1') | Out-Host
+ $patchCount = (Get-ChildItem (Join-Path $root 'archive\patches\on-1.0.7') -Filter *.patch | Measure-Object).Count
+ Write-Host "   patches: $patchCount   manifest + bundle refreshed"
+ 
+-- 
+2.55.0.windows.2
+

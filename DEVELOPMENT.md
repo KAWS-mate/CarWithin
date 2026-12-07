@@ -1,0 +1,409 @@
+# 开发手册 · CarWithin Android
+
+> 适用版本：本地分支 `xiaomi/android-1.0.7`（基线 `android-v1.0.7`）
+> 配套：[交接手册](HANDOVER.md) · [决策记录](archive/DECISIONS.md) · [文档索引](archive/DOCS-INDEX.md)
+
+**改代码前先读这三段**：
+
+1. 本项目只在**宿主适配层**做了分叉，CarLife 协议栈与仪表协议保持上游原样——改协议前先确认是不是宿主问题。
+2. 所有「能不能出画」的判断都要以日志里的握手阶段为准，不要凭界面现象猜。
+3. `StreamProfile`、`InstrumentModel` 是配置入口；`MirrorSession` 是发送循环；`CarLifeLink` 是接收协议。三者职责不要混。
+
+---
+
+## 1. 项目定位
+
+一句话：**手机当车机（HU），接管本机 CarLife，把画面再转投给仪表。**
+
+两条链路，彼此独立，可以单独跑：
+
+```text
+链路 A（接收）  CarLife 引擎(MD) ──7×TCP──► CarWithin ──解码──► 本机预览 + 触控回传
+链路 B（发送）  CarWithin 的画面源 ──编码──► 各 transport ──► 仪表（Wi-Fi Direct / TCP）
+```
+
+- 链路 A 的难点在协议与加密；链路 B 的难点在每家仪表的私有封装与节奏控制。
+- 两条链路通过 `VideoPreview`（Bitmap 帧）交接：A 侧解码出 Bitmap，B 侧把它当画面源重编码。
+
+---
+
+## 2. 运行时架构
+
+### 2.1 进程与线程
+
+| 执行体 | 职责 | 约束 |
+|---|---|---|
+| 主线程（Handler） | Compose UI、`ProjectionState` 更新、P2P 回调 | 所有状态写入都 `main.post {}` |
+| `receiver`（单线程池） | `CarLifeLink.connect()`、请求关键帧 | 不阻塞主线程 |
+| `sender`（单线程池） | `MirrorSession.run()` 发送循环 | 同一时刻只允许一个会话 |
+| `carlife-*`（守护线程×7） | 每通道一个读循环 | 只在 `CarLifeLink` 内部创建 |
+| `carlife-touch` | 触控队列串行写入 | 避免多线程拼 socket |
+| `tailing-*` | 台铃/极核 PXC 的 accept 与处理线程 | 见 `TailingConnection` |
+
+### 2.2 状态流
+
+```text
+ProjectionService.mutableState (MutableStateFlow<ProjectionState>)
+        │  collectAsState()
+        ▼
+MainActivity 各页面（HOME / SETTINGS / OUTPUT / DIAGNOSTICS …）
+```
+
+`ProjectionState` 关键字段：`source`（CarLife 状态文案）、`connection`、`output`、`connected`、
+`connecting`、`carLifeRunning`、`outputRunning`、`testPattern`、`width/height`、`fps`、`model`、`logs`（最近 30 条）。
+
+**约定**：任何后台线程改状态都必须经由 `main.post { mutableState.update { … } }`，否则 Compose 可能读到撕裂状态。
+
+---
+
+## 3. 模块地图
+
+| 文件 | 职责 | 备注 |
+|---|---|---|
+| `MainActivity.kt` | Compose UI、页面切换、权限申请、触控转发 | 页面：HOME/SETTINGS/OUTPUT/ABOUT/HISTORY/DIAGNOSTICS/FULLSCREEN/COFFEE/THANKS/SUPPORT_INFO |
+| `ProjectionService.kt` | 前台服务，编排 P2P、BLE、CarLife 会话与投屏会话 | `CarLifeSession` 是内部类 |
+| `P2pController.java` | Wi-Fi Direct 发现、连接、身份核验、`Route` 产出 | 全部回调在主线程 |
+| `CarLifeHost.java` | **本项目新增**：识别宿主（OPPO/小米/通用）、入口、协议版本、开通道顺序 | 见第 6 节 |
+| `vendor/carlife/CarLifeLink.java` | CarLife 七通道协议、握手、AES、触控 | 上游代码 + 本项目分支 |
+| `SurfaceAvcDecoder.kt` | H.264 → 预览 Surface | 给 `SurfaceView` 用 |
+| `vendor/media/H264Decoder.java` | H.264 → Bitmap | 给投屏用（软件路径） |
+| `InstrumentOutput.kt` | `InstrumentModel` 枚举、`VideoPreview`、投屏会话装配 | 型号→预设在这里 |
+| `MirrorSession.java` | 编码 + 分包 + 发送 + 统计的综合循环 | 最核心的发送实现 |
+| `GpuEncoderSurface.java` | Bitmap → EGL/GLES → MediaCodec 输入 Surface | 失败回退 CPU YUV |
+| `StreamProfile.java` | 分辨率/帧率/码率/旋转/缩放/编码/传输 的参数对象 | 含合法性校验与 H.264 level 推导 |
+| `FramePacing.java` | 提交节奏（不补帧、不堆积延迟） | 纯函数，单测覆盖 |
+| `NinebotProtocol.java` | 九号 5/7 寸 RTP 封装 | 20 字节头、1380 分片 |
+| `NinebotJpegProtocol.java` | 九号 4.3 寸 JPEG over RTP | 1400 分片 |
+| `Kcp.java` | ikcp 可靠 UDP 移植 | 七寸用，conv 由心跳回包协商 |
+| `TailingProtocol.java` | 台铃/极核 PXC 帧格式 | 16 字节控制头、8 字节配套头 |
+| `TailingConnection.java` | 台铃/极核/本田 PXC 会话（三品牌共用一套骨架，按 transport 分支） | RSA-1024 身份回显；本田见 5.7 |
+| `NinebotVehicleBle.kt` | **v1.0.7**：九号车辆 BLE 配对、密钥、导航唤醒 | MTU 协商后整帧写入 |
+| `NinebotBleProtocol.kt` | **v1.0.7**：BLE 帧组装、V2 加密、导航 ACK 判定 | 纯逻辑，单测覆盖 |
+| `NinebotJpegHeartbeat.java` | **v1.0.7**：JPEG 会话的心跳门控 | 4 秒无有效回应停发 |
+| `OutputDisplayArea.kt` | **v1.0.7**：按型号的显示边距设置 | 纯数据 + Compose 对话框 |
+| `AndroidUpdates.kt` | GitHub Release + `update.json` 更新检查 | 独立包已禁用 |
+| `SupportContent.kt` / `SupporterStore.kt` | 赞赏与支持者页 | v1.0.7 新增 |
+| `TestPattern.java` | 动态测试图 | 无仪表时自检用 |
+
+---
+
+## 4. CarLife 接收协议
+
+### 4.1 端口与帧头
+
+| 通道 | 端口 | 帧头 | 用途 |
+|---|---|---|---|
+| CMD | 7240 | 8 字节 | 版本、身份、挑战、准入、功能、加密、编码控制 |
+| VIDEO | 8240 | 12 字节 | H.264 画面 |
+| MEDIA | 9240 | 12 字节 | 音乐 PCM（本应用丢弃） |
+| TTS | 9241 | 12 字节 | 导航提示音 PCM（丢弃） |
+| VR | 9242 | 12 字节 | 语音回复 PCM（丢弃） |
+| TOUCH | 9340 | 8 字节 | 触摸与硬键 |
+| DATA | 9440 | 8 字节 | 附加数据（丢弃） |
+
+- 8 字节头：`u16 长度 | u16 保留 | u32 消息号`（大端）。
+- 12 字节头：`u32 长度 | u32 时间戳 | u32 消息号`（大端）。
+- 本应用是**客户端**：连 `127.0.0.1`，由手机侧车联组件监听。
+
+### 4.2 握手时序
+
+```text
+HU → MD  HU_VERSION 0x18001 {1:major, 2:minor}
+HU → MD  HU_PHONE_CHALLENGE 0x18048 {1:"2.0;"+32hex}      ← 收到 MD_VERSION 与 MD_INFO 后
+MD → HU  MD_AUTHEN_RESPONSE 0x10049 {1:proof}             proof = MD5("CARLIFE"+brand+model+sdk+challenge)
+HU → MD  HU_VERIFIED_PHONE_RESULT 0x1804A {1:bool}
+HU → MD  HU_INFO 0x18003（设备信息）、HU_STAT 0x18027 {1:uuid}
+HU → MD  HU_FEATURE 0x18052 {1:1, 2:{1:"CONTENT_ENCRYPTION", 2:1}}
+MD → HU  MD_RSA_KEY_REQUEST 0x1006A
+HU → MD  HU_RSA_PUBLIC_KEY 0x1806B {1:base64(X509)}
+MD → HU  MD_AES_SEED 0x1006C {1:base64(RSA 密文，256 字节)}
+HU → MD  HU_AES_RECEIVED_ACK 0x1806D（空 body，加密后 16 字节）
+MD → HU  MD_ENCRYPT_READY 0x1006E
+HU → MD  HU_VIDEO_INIT 0x18007 {1:w, 2:h, 3:fps}
+MD → HU  MD_VIDEO_INIT_DONE 0x10008 {1:w, 2:h, 3:fps}
+HU → MD  HU_VIDEO_START 0x18009
+MD → HU  VIDEO_FRAME 0x20001（持续）
+```
+
+其他消息号：`MD_VERSION 0x10002`、`MD_INFO 0x10004`（4=brand，14=model，20=sdk）、
+`MD_PHONE_ELIGIBLE 0x1004B`、触控 `0x68002/0x68003/0x68004`（DOWN/UP/MOVE）。
+
+### 4.3 加密
+
+- 协商后 **CMD / TOUCH / VIDEO / MEDIA 的 body** 用 `AES/ECB/PKCS5Padding`；**帧头始终明文**。
+- RSA 用 2048 位，PKCS1Padding，仅用于传 AES 密钥。
+- 解密失败时按明文处理（最多记 5 条日志），因为对端可能对个别消息不加密。
+
+### 4.4 触控
+
+- 坐标以**画布像素**为单位（`CarLifeLink.getCanvasWidth/Height`）。
+- UI 侧把触摸归一化到 `[0,1]`，`ProjectionService.touch()` 再乘回画布尺寸。
+- 触控写入走独立线程 + 队列；积压时丢弃过时的 `MOVE`（保证跟手）。
+
+### 4.5 关键帧请求
+
+协议没有独立的关键帧请求消息，**重发 `HU_VIDEO_START`** 是官方车机的做法，也是本项目的实现
+（`requestKeyframe()`）。收到首帧前会重试，超时由 `ProjectionService` 的两个定时器控制（50s 请求、75s 放弃）。
+
+### 4.6 参考实现对照（carone，2026-12 核对）
+
+[carone](https://github.com/taksssss/carone) 是另一个「Android 当 CarLife 车机端」的开源实现，
+明确支持小米 CarWith。核对后与本项目相关的点：
+
+| 事项 | carone 的做法 | 本项目的处理 |
+|---|---|---|
+| 控制通道空闲 | `SO_TIMEOUT_MS=5000`，超时只代表「通道安静」，继续等 | 本田路径同样忽略空闲超时（1.0.7.14） |
+| 分辨率被改写 | `0x18052` 必须带 `DISABLE_RESOLUTION_OPTION=1`，否则车机按自己的策略改 `0x18007` 的宽 | 本田宿主已追加该能力（1.0.7.15） |
+| `0x18027` 统计信息 | `1=id, 2=CarLife 版本, 3=versionCode, 4=车机渠道号, 5=1, 6=0, 7=0` | 本田宿主补齐（1.0.7.15）；OPPO 仍只发 `{1:uuid}` |
+| 通知类消息 | `0x10018 / 0x1001b(心跳) / 0x10022(保活) / 0x10031/35/36 / 0x1006e` 只记日志、**不回包** | `onCmd` 的 `default` 分支已只记日志、不回包，行为一致 |
+| 入口 | `com.miui.carlink` + `...castfwk.usb.CarlifeAdbActivity` | 与本项目完全一致（独立验证） |
+
+> 只对照思路，未引入其代码：carone 是 GPL-3.0，CarWithin 是 AGPL-3.0，直接复制会改变许可义务。
+
+---
+
+## 5. 仪表输出
+
+### 5.1 五种 transport
+
+| Transport | 用于 | 端口 | 封装 | 备注 |
+|---|---|---|---|---|
+| `DIRECT` | 九号 5 寸 | UDP 5012 视频 / 5013 控制 | 私有 RTP，20 字节头，1380 分片 | 心跳 20 字节 `85 cc` |
+| `KCP` | 九号 7 寸 | 同上 5012 | 心跳回包协商 `conv`，再走 ikcp | MTU 1400，窗口 10240 |
+| `JPEG` | 九号 4.3 寸 | 同上 | JPEG 切片，1400 分片 | v1.0.7 起需先收到有效 RTCP 心跳 |
+| `TAILING_TCP` | 台铃 4.3 寸 | TCP 10920/10921/10922，出向 10930 | PXC：每帧「请求 114 → 回 JPEG」 | RSA-1024 身份回显 |
+| `ZEEHO_TCP` | 极核 6.2 寸 | 同上 | PXC + H.264，逐帧反馈 `0x72` | 需 1024×480 H.264 |
+| `HONDA_TCP` | 本田 7 寸（NWG150 / NS150 系） | 同上 | PXC + H.264，`[u32 长度][Annex-B]`，无前缀 | 画布由仪表 `0x10` 决定；`0x201D0` 按需补发 |
+
+### 5.2 编码链路
+
+```text
+画面源（Bitmap 或 TestPattern 直接画 Canvas）
+   └─ GpuEncoderSurface：Bitmap → GL 纹理 → MediaCodec 输入 Surface   （首选）
+        └─ 失败时回退：getPixels → writeYuv → dequeueInputBuffer        （兼容路径）
+   └─ MediaCodec（video/avc, Baseline, level 由 avcLevel() 推导）
+        └─ 输出 Annex-B（必要时拼 csd SPS/PPS）
+   └─ 按 transport 分包发送
+```
+
+要点：`KEY_I_FRAME_INTERVAL=1`（秒）、每 500ms 主动 `PARAMETER_KEY_REQUEST_SYNC_FRAME`、
+在途帧最多 2 个（`inFlight.size() < 2`），避免延迟堆积。
+
+### 5.3 帧节奏
+
+`FramePacing` 三条规则：
+
+1. `shouldSubmit`：到点且（有新帧 或 距上次提交超过 2 个间隔）才提交 —— 静态画面不空转，也不塞陈旧帧。
+2. `nextDeadline`：正常情况下按固定网格推进（不累积抖动）；停顿超过半个间隔则重新对齐。
+3. `delayMs`：把处理耗时从间隔里扣掉。
+
+### 5.4 九号车辆 BLE（v1.0.7）
+
+- 流程：扫描 → GATT 建连 → **先协商 MTU（247）** → 发现服务 → 订阅通知 → 认证（43 字节）→
+  配对（45 字节，P 键确认）→ 保存密钥 → 之后用密钥认证 → 收到导航 ACK（`src 0x23 → dst 0x3e, cmd 0x71`）。
+- 写入策略：按协商 MTU 计算上限，能整帧写入时一次写完，优先无响应写入（Write Command）。
+- 适用范围：`InstrumentModel.supportsVehicleBle` 为真的型号（九号 4.3/5/7 寸）。
+- 调试：`NinebotBleProtocol` 有 3 个单测覆盖帧组装与 ACK 判定；实车日志格式见 `android/九号4.3寸实车验证.md`。
+
+### 5.5 九号 4.3 寸 JPEG 心跳门控（v1.0.7）
+
+`NinebotJpegHeartbeat`：收到当前会话的**有效 RTCP 心跳回应**后才开始发 JPEG；已建立的会话连续
+4 秒无有效回应则结束仪表输出。没有这条门控，仪表现在不显示时图像会被一直白推。
+
+### 5.6 显示区域（v1.0.7）
+
+`OutputDisplayArea(left, right, top, bottom)`，单位是**输出像素**，最小保留 64px，编码为 `"l,r,t,b"`。
+按型号存 Preference，绘制时通过 `StreamProfile.rect(sourceW, sourceH, w, h)` 的重载换算。
+用途：仪表屏有圆角/黑边，或某些车型的画面被裁掉一截时手动补偿。
+
+---
+
+### 5.7 本田 PXC 方言（NWG150 / NS150 系）
+
+与台铃/极核共用同一套端口骨架，差异集中在准入与帧封装：
+
+| 环节 | 台铃 / 极核 | 本田 |
+|---|---|---|
+| 预握手包名 | 本 App 包名 | `com.sundirohonda.app`（官方 App） |
+| 身份校验 | 必须等于 `TL-DASH-V2` / `ZEEHO-xxxx` | 只要求有 `HUName` 与 `HUID`，名称原样记录 |
+| 本机信息 | `supportFunction=128` 或 `supportFunctionEx` | `supportFunction=0`、`supportFunctionEx=0`、`appVersionFingerPrint=carwithin` |
+| SN 校验 `0x103E0` | 无 | 只回 `0x201C0 {"isOk":true,…}`，不回 `cmd+1` |
+| 媒体配置 `0x10` | 尺寸必须等于预设，否则断开 | **以仪表报的尺寸为准**，回 `[u32 3][u16 w][u16 h]` |
+| 视频帧 | JPEG（台铃）／`[8B 前缀][u32 长度][Annex-B]`（极核） | `[u32 长度][Annex-B]`，无前缀 |
+| `0x201D0 SWITCH_FRONT` | 不需要 | 部分车型需要；本项目**等逐帧请求超时 3 秒才补发** |
+
+`TailingConnection` 记录 `negotiatedWidth/Height`，`MirrorSession` 用它建立编码器，
+预设尺寸只作兜底；日志会打印「媒体协商画布 W×H」。
+本田分支详见 `archive/DECISIONS.md` 的 ADR-010。
+
+
+
+### 6.1 为什么需要
+
+上游把 OPPO 的包名写死在 `MainActivity` 与 `AndroidManifest` 里。不同 ROM 的车联组件不同，
+且**入口 Activity、协议小版本、开通道顺序**都可能不同，因此抽出一层：
+
+```java
+CarLifeHost host = CarLifeHost.detect(context);
+host.label();              // 首页显示名
+host.packageName();        // 是否安装（null = 未检测到）
+host.protocolMajor/Minor() // 4.0 / 4.1
+host.deferredChannels()    // 是否需要「先协商再开通道」
+host.officialDeviceInfo()  // HU 设备信息是否用官方字段号
+host.launch(activity)      // 拉起车联界面
+host.diagnose(context)     // 诊断页一行日志
+```
+
+### 6.2 检测顺序
+
+`OPPO → 小米 → 通用候选`（`com.baidu.carlife.xiaomi`、`com.baidu.carlife` 等）。
+加新 ROM：在 `Brand` 枚举加一行，并在 `AndroidManifest.xml` 的 `<queries>` 里声明包名（否则检测恒为未安装）。
+
+### 6.3 已知差异
+
+| 宿主 | 入口 | 协议 | 开通道顺序 | 设备信息 |
+|---|---|---|---|---|
+| OPPO Car+ | `com.oplus.ocar.CarlifeActivity` | 4.0 | 先全开，再协商 | 旧字段（上游原样） |
+| 小米 CarWith | `com.miui.carlink.castfwk.usb.CarlifeAdbActivity` | 4.1 | 先协商，再开 | 官方 `CarlifeDeviceInfo` |
+| 通用 | 桌面入口 | 4.0 | 先全开 | 旧字段 |
+
+> 官方 `CarlifeDeviceInfo` 字段号：`1=os 2=board 3=bootloader 4=brand 5=cpu_abi … 13=manufacturer
+> 14=model 15=product`。
+
+---
+
+## 7. 构建与验证
+
+```powershell
+.toolchain\build.cmd                 # 单测 + lint + 打包
+.toolchain\build.cmd clean assembleDebug
+.toolchain\build.cmd testDebugUnitTest --tests "*.ProtocolTest"   # 只跑某组测试
+```
+
+- 工具链、SDK 版本、SHA-256 见 [archive/ARTIFACTS.md](archive/ARTIFACTS.md)。
+- 构建脚本做了三件必要的事：设 `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_USER_HOME`/`GRADLE_USER_HOME`、
+  把 `TEMP`/`TMP` 指到工作区、加 `--no-watch-fs`。
+- 改过环境变量后先 `android\gradlew.bat --stop`，否则旧 daemon 可能沿用旧值导致诡异失败。
+
+**验证门槛**（提交前至少做到）：
+
+1. `testDebugUnitTest` 全绿（当前 56 项）；
+2. `lintDebug` 无 error（warning 允许存量）；
+3. `aapt2 dump badging` 核对包名、版本、应用名。
+
+---
+
+## 8. 调试手册
+
+### 8.1 三层日志
+
+| 层 | 位置 | 看什么 |
+|---|---|---|
+| 应用内 | 设置 → 诊断与实验 → 连接日志 | 最近 **200 条**（带 `HH:mm:ss` 时间戳），页面顶部有「复制全部日志」 |
+| 应用内 | 设置 → 诊断与实验 → 车联入口诊断 | 宿主包名、版本号、入口是否可解析 |
+| 系统 | `adb logcat -s CarWithin CarWithinPreview` | 完整日志，含 `Log.i("CarWithin", …)` 与预览帧率 |
+
+### 8.2 常见故障定位表
+
+| 现象 | 首先看 | 结论方向 |
+|---|---|---|
+| 「等待手机端监听超时」 | 宿主是否被拉起、7240 是否 `ECONNREFUSED` | MIUI 后台弹出界面 / 入口改名 / 包名判断错误 |
+| 「版本协商：不匹配(n)」 | `MD_VERSION` 返回 0/2 | 协议版本号不对（试 4.0/4.1） |
+| 「手机身份证明：失败」 | proof 的 brand/model/sdk 来源 | `MD_INFO` 解析或 challenge 拼接错 |
+| 卡在「已声明内容加密能力」 | 是否收到 `MD_RSA_KEY_REQUEST` | 对端不接受该能力声明 |
+| 卡在「请求画布」 | `MD_ENCRYPT_READY`、`MD_VIDEO_INIT_DONE` | 加密未就绪或画布参数被拒 |
+| 有握手无画面 | `VIDEO_FRAME` 计数 | 未推流 / 关键帧请求无效 |
+| 有画面无触控 | 画布尺寸是否 >0 | 坐标换算或 TOUCH 通道未开 |
+
+### 8.3 抓包
+
+CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLink` 的 `readFrame` / `writeFrame`
+临时打字节摘要（已有 `d()` 日志，`cmdLogCount < 60` 限制）。改完记得去掉或降级。
+
+---
+
+## 9. 常见改动 recipe
+
+### 9.1 新增一款仪表型号
+
+1. `StreamProfile` 加静态工厂（分辨率/帧率/码率/transport）。
+2. `InstrumentModel` 枚举加一项，并在 `matches()` 里给设备名正则。
+3. 若是全新封装：`MirrorSession.run()` 里加分支 + 新建 `XxxProtocol.java`；若是 TCP：仿 `TailingConnection`。
+4. `DeviceCatalog` 补设备名正则（仅提示用，真正校验在 `P2pController`）。
+5. 单测：`ProfileTest` 加预设断言；协议加 `XxxProtocolTest`。
+
+### 9.2 改画面参数
+
+- 全局帧率：`ProjectionService.selectFps` + 设置页下拉（当前 20/25/30）。
+- 单型号参数：对应 `StreamProfile` 工厂。
+- 关键帧间隔：`MirrorSession` 的 `KEY_I_FRAME_INTERVAL` 与 500ms 同步请求。
+
+### 9.3 改包名 / 应用名 / 版本
+
+- 包名：`android/app/build.gradle.kts` 的 `applicationId`（`namespace` 不用动）。
+- 应用名：`res/values/strings.xml` 的 `app_name_variant`。
+- **版本（2026-12-02 起固定规则）**：每出一版，`versionCode` +1，`versionName` 在三位基线上
+  追加第四位，且**第四位等于 versionCode**：
+
+  ```text
+  1.0.7        versionCode 8   ← 旧规则（第四位未启用）
+  1.0.7.9      versionCode 9
+  1.0.7.10     versionCode 10
+  ```
+
+  用脚本改，不要手写：
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1
+  ```
+
+  这样「关于」页显示的 `1.0.7.N` 就是安装编号，出问题时让用户报版本一目了然。
+  改完仍需同步 `archive/ARTIFACTS.md`（版本号 + SHA-256）。
+
+  整套发布（升版 → 构建 → 打包 → 刷新归档 → 打印归档文字）用一条命令跑完：
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明"
+  ```
+
+  流程与必做的归档项见 `HANDOVER.md` 第 3.1 节。
+
+### 9.4 加新宿主（新 ROM）
+
+1. `CarLifeHost.Brand` 加枚举值（包名、Activity、协议号、是否延后开通道、是否官方设备信息）。
+2. `CarLifeHost.detect` 的检测顺序里加进去。
+3. `AndroidManifest.xml` `<queries>` 加包名。
+4. 先跑「车联入口诊断」确认入口可解析，再谈协议。
+
+### 9.5 加界面语言
+
+当前文案直接写在 Compose 里（中文）。要国际化：抽到 `strings.xml`（或 `values-en/`），
+按 `docs/localization/en/translations.tsv` 的既有翻译复用，避免另起一套术语。
+
+---
+
+## 10. 代码约定
+
+- **注释**：解释「为什么」，不解释「是什么」；协议字节偏移必须有依据（抓包/上游实现）。
+- **异常**：会话级错误一律走 `listener.log(...)` + `finished()`，不要静默吞掉；只有「可回退」的分支才 try/catch 后继续。
+- **线程**：跨线程改 UI 状态必须 `main.post`；socket 写入串行化（每通道一个锁或一个写线程）。
+- **资源**：`MediaCodec`、`Surface`、`Bitmap`、`Socket` 必须在 `finally` 或 `close()` 里释放，`Bitmap.recycle()` 后不得再用。
+- **兼容**：`minSdk 26`，API 分支用 `Build.VERSION.SDK_INT` 判断，不要用反射兜底。
+- **提交**：一次提交一件事；提交信息写「做了什么 + 为什么」，与上游中文风格保持一致。
+
+---
+
+## 11. 测试
+
+| 测试类 | 覆盖 |
+|---|---|
+| `ProtocolTest` | 九号 RTP 头、时间戳扩展、序号回绕、心跳校验、Annex-B 转换、KCP 头与重传 |
+| `JpegProtocolTest` | JPEG 分片、mpv 心跳、复合 BYE、序号回绕 |
+| `TailingProtocolTest` | PXC 控制帧/配套帧、粘包与拆包、长度校验、逐帧反馈 |
+| `ProfileTest` | 预设参数、编码/解码往返、H.264 level、缩放与旋转、参数校验、设备名提示 |
+| `FramePacingTest` | 节奏、抖动、迟到帧、静态补帧、长停顿重对齐 |
+| `NinebotBleProtocolTest` | BLE 帧组装、导航 ACK 判定（v1.0.7） |
+| `NinebotJpegHeartbeatTest` | 心跳门控与超时（v1.0.7） |
+| `ExampleUnitTest` | 冒烟 |
+
+原则：**协议逻辑先写纯函数再写单测**，不要在 `MirrorSession` 这种大循环里塞不可测的分支。

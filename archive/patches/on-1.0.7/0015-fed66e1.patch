@@ -1,0 +1,120 @@
+From fed66e1ca12b357a3be2ac9a7372467a45f5afee Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Fri, 4 Dec 2026 13:14:25 +0800
+Subject: [PATCH 15/15] =?UTF-8?q?=E9=94=81=E5=B1=8F=E4=BF=9D=E6=8C=81=20CP?=
+ =?UTF-8?q?U=20=E4=B8=8E=20Wi-Fi=EF=BC=9AWAKE=5FLOCK=20+=20=E9=AB=98?=
+ =?UTF-8?q?=E6=80=A7=E8=83=BD=20Wi-Fi=20Lock=EF=BC=9B=E7=89=88=E6=9C=AC=20?=
+ =?UTF-8?q?1.0.7.16?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 +-
+ android/app/src/main/AndroidManifest.xml      |  2 +
+ .../example/carwithin/ProjectionService.kt    | 43 +++++++++++++++++++
+ 3 files changed, 47 insertions(+), 2 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 358ccfd..11a20a4 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 15
+-        versionName = "1.0.7.15"
++        versionCode = 16
++        versionName = "1.0.7.16"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index 3ffe00b..441a917 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -16,6 +16,8 @@
+     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
++    <!-- Screen-off streaming: a foreground service alone does not stop CPU/Wi-Fi power save. -->
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
+     <!-- Phone-side CarLife "mobile device" apps CarWithin can act as head unit for.
+          Package visibility is needed to resolve the entry activity and read its version. -->
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 82c8751..182495a 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -450,6 +450,46 @@ class ProjectionService : Service() {
+         mutableState.update { it.copy(logs = (listOf("$stamp  $message") + it.logs).take(200)) }
+     }
+ 
++    private var wakeLock: android.os.PowerManager.WakeLock? = null
++    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
++
++    /**
++     * Keep the CPU and the Wi-Fi radio awake while a session runs.
++     *
++     * <p>A foreground service survives when the screen turns off, but the device still throttles:
++     * the CPU is suspended and the Wi-Fi goes into power save, which stalls the encoder and the
++     * instrument socket — the dash then aborts the connection. Holding a partial wake lock plus a
++     * high-performance Wi-Fi lock is the standard fix for continuous streaming.
++     */
++    private fun holdLocks() {
++        var acquired = false
++        if (wakeLock == null) {
++            val power = getSystemService(android.os.PowerManager::class.java)
++            wakeLock = power?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "CarWithin:encode")?.apply {
++                setReferenceCounted(false)
++                acquire()
++            }
++            acquired = wakeLock != null
++        }
++        if (wifiLock == null) {
++            val wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
++            wifiLock = wifi?.createWifiLock(
++                android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CarWithin:wifi")?.apply {
++                setReferenceCounted(false)
++                acquire()
++            }
++            acquired = acquired || wifiLock != null
++        }
++        if (acquired) record("已保持 CPU 与 Wi-Fi 唤醒：锁屏不再断链")
++    }
++
++    private fun releaseLocks() {
++        wakeLock?.let { if (it.isHeld) it.release() }
++        wifiLock?.let { if (it.isHeld) it.release() }
++        wakeLock = null
++        wifiLock = null
++    }
++
+     private fun keepRunning() {
+         if (foreground) return
+         startService(Intent(this, ProjectionService::class.java))
+@@ -465,17 +505,20 @@ class ProjectionService : Service() {
+             .build()
+         startForeground(1, notification)
+         foreground = true
++        holdLocks()
+     }
+ 
+     private fun releaseForegroundIfIdle() {
+         if (source == null && output == null && foreground) {
+             foreground = false
++            releaseLocks()
+             stopForeground(STOP_FOREGROUND_REMOVE)
+             stopSelf()
+         }
+     }
+ 
+     override fun onDestroy() {
++        releaseLocks()
+         output?.stop()
+         output = null
+         val session = source
+-- 
+2.55.0.windows.2
+

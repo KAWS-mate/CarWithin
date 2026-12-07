@@ -1,0 +1,402 @@
+From d25e6295df801c67b9be77f8b2f0c327d6201177 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 11:37:31 +0800
+Subject: [PATCH 03/15] =?UTF-8?q?=E6=96=B0=E5=A2=9E=E6=9C=AC=E7=94=B0=20NW?=
+ =?UTF-8?q?G150=EF=BC=88=E4=BA=BF=E8=BF=9E=20PXC=EF=BC=89=E5=AE=9E?=
+ =?UTF-8?q?=E9=AA=8C=E6=94=AF=E6=8C=81=EF=BC=9AHONDA=5FTCP=20=E4=BC=A0?=
+ =?UTF-8?q?=E8=BE=93=E3=80=81=E4=BB=AA=E8=A1=A8=E8=87=AA=E9=80=82=E5=BA=94?=
+ =?UTF-8?q?=E7=94=BB=E5=B8=83=E3=80=81SWITCH=5FFRONT=20=E8=A1=A5=E5=8F=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/README.md                             |   1 +
+ android/app/build.gradle.kts                  |   5 +-
+ .../com/example/carwithin/DeviceCatalog.java  |   5 +
+ .../com/example/carwithin/InstrumentOutput.kt |   4 +-
+ .../com/example/carwithin/MirrorSession.java  |  12 +-
+ .../com/example/carwithin/StreamProfile.java  |  13 +-
+ .../example/carwithin/TailingConnection.java  | 129 +++++++++++++++---
+ .../com/example/carwithin/ProfileTest.java    |  16 +++
+ 8 files changed, 158 insertions(+), 27 deletions(-)
+
+diff --git a/android/README.md b/android/README.md
+index 1c4794c..cde0546 100644
+--- a/android/README.md
++++ b/android/README.md
+@@ -32,6 +32,7 @@ CarWithin 在同一台 Android 手机上接收系统 CarLife 画面，支持手
+ |---|---|
+ | OPPO PHB110，Android 16 | 已验证本机 CarLife 出画与触控 |
+ | 小米 CarWith 4.0.23-20261016（HyperOS） | 已适配入口、CarLife 4.1 协商与通道开放顺序，待真机验证 |
++| 本田 NWG150（五羊本田，7 寸） | 实验：已接入亿连 PXC（H.264 / [4B 长度][Annex-B]），待真机验证 |
+ | 九号 KZ110 5 寸 | 已验证 OPPO 同机 CarLife 到仪表出画 |
+ | 九号 4.3 寸 | Redmi K30 5G（Android 13）已验证 BLE 配对、自动唤醒导航和 CarLife 投屏 |
+ | 九号 7 寸 | 实验模式，待对应仪表验证 |
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index a892b8d..ec772d6 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -15,9 +15,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        // versionCode 4: this variant already shipped a 1.0.1 build as code 3, so keep the
+-        // install path an upgrade rather than a same-code reinstall.
+-        versionCode = 4
++        // versionCode 5: adds the Honda NWG150 (PXC) experiment on top of 1.0.7.
++        versionCode = 5
+         versionName = "1.0.7"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+diff --git a/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java b/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
+index 396afae..4483459 100644
+--- a/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
++++ b/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
+@@ -12,4 +12,9 @@ public final class DeviceCatalog {
+     public static boolean tailingCandidate(String name) {
+         return name!=null && name.matches("TL-DASH-[A-Fa-f0-9]{6}");
+     }
++    /** Honda China dashes: DIRECT-go-SDH-xxxxxx (NS150LA), DIRECT-go-NWG150-xxxxxx (NWG150),
++     *  DIRECT-LA-xxxxxx (NS125LA). Only a hint — the PXC identity reply is the real check. */
++    public static boolean hondaCandidate(String name) {
++        return name!=null && name.matches("DIRECT-(?:go-[A-Za-z0-9]{2,12}-[A-Fa-f0-9]{6}|LA-[A-Za-z0-9]{6})");
++    }
+ }
+diff --git a/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt b/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
+index a3c5a9c..cd971e3 100644
+--- a/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
++++ b/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
+@@ -12,7 +12,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
+     NINEBOT_FIVE("九号 5 寸", StreamProfile.defaults()),
+     NINEBOT_SEVEN("九号 7 寸（实验）", StreamProfile.sevenInch()),
+     TAILING("台铃 4.3 寸", StreamProfile.tailing43()),
+-    ZEEHO("极核 6.2 寸", StreamProfile.zeeho62());
++    ZEEHO("极核 6.2 寸", StreamProfile.zeeho62()),
++    HONDA_NWG150("本田 NWG150（实验）", StreamProfile.hondaNwg150());
+ 
+     val supportsVehicleBle get() = this == NINEBOT_JPEG || this == NINEBOT_FIVE || this == NINEBOT_SEVEN
+ 
+@@ -20,6 +21,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
+         NINEBOT_SEVEN -> name?.matches(Regex("DIRECT-[A-Za-z0-9]{8}")) == true
+         TAILING -> DeviceCatalog.tailingCandidate(name)
+         ZEEHO -> DeviceCatalog.zeehoCandidate(name)
++        HONDA_NWG150 -> DeviceCatalog.hondaCandidate(name)
+         else -> DeviceCatalog.ninebotCandidate(name)
+     }
+ }
+diff --git a/android/app/src/main/java/com/example/carwithin/MirrorSession.java b/android/app/src/main/java/com/example/carwithin/MirrorSession.java
+index 56809e3..0ce7a88 100644
+--- a/android/app/src/main/java/com/example/carwithin/MirrorSession.java
++++ b/android/app/src/main/java/com/example/carwithin/MirrorSession.java
+@@ -50,7 +50,8 @@ public final class MirrorSession {
+         stopped=true;
+         TailingConnection connection=tailing;
+         if(connection!=null) {
+-            if(profile.transport()==StreamProfile.Transport.ZEEHO_TCP)connection.cancelVideoRead();
++            if(profile.transport()==StreamProfile.Transport.ZEEHO_TCP
++                ||profile.transport()==StreamProfile.Transport.HONDA_TCP)connection.cancelVideoRead();
+             else connection.close();
+         }
+ 
+@@ -68,7 +69,8 @@ public final class MirrorSession {
+         if (stopped) return;
+         if(profile.transport()==StreamProfile.Transport.TAILING_TCP && route!=null){runTailing();return;}
+         if(profile.codec()==StreamProfile.Codec.JPEG){runJpeg();return;}
+-        boolean zeeho=profile.transport()==StreamProfile.Transport.ZEEHO_TCP && route!=null;
++        boolean zeeho=(profile.transport()==StreamProfile.Transport.ZEEHO_TCP
++            ||profile.transport()==StreamProfile.Transport.HONDA_TCP) && route!=null;
+         TailingConnection pxc=zeeho?new TailingConnection(context,route,profile,listener):null;
+         tailing=pxc;
+         MediaCodec codec=null;GpuEncoderSurface gpu=null;Bitmap bitmap=null;FileOutputStream saved=null;
+@@ -84,6 +86,12 @@ public final class MirrorSession {
+             }
+             if(capture!=null)saved=new FileOutputStream(capture);
+             int width=profile.width(),height=profile.height();
++            // The dash states its own canvas in the PXC media configuration; it wins over the preset.
++            if(pxc!=null&&pxc.negotiatedWidth()>0&&pxc.negotiatedHeight()>0) {
++                width=pxc.negotiatedWidth();height=pxc.negotiatedHeight();
++                if(width!=profile.width()||height!=profile.height())
++                    listener.log("媒体协商画布 "+width+"×"+height+"（预设 "+profile.width()+"×"+profile.height()+"）");
++            }
+             MediaFormat format=MediaFormat.createVideoFormat("video/avc",width,height);
+             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+             format.setInteger(MediaFormat.KEY_BIT_RATE,profile.bitrate());format.setInteger(MediaFormat.KEY_FRAME_RATE,profile.fps());
+diff --git a/android/app/src/main/java/com/example/carwithin/StreamProfile.java b/android/app/src/main/java/com/example/carwithin/StreamProfile.java
+index 88e1571..2d4f27d 100644
+--- a/android/app/src/main/java/com/example/carwithin/StreamProfile.java
++++ b/android/app/src/main/java/com/example/carwithin/StreamProfile.java
+@@ -7,8 +7,10 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
+     public enum Codec { H264, JPEG }
+     public enum Scale { FIT, CROP, STRETCH }
+     /** DIRECT sends the private RTP straight to UDP 5012 (five-inch / 4.3-inch). KCP wraps it in
+-     *  the ikcp conv=3 reliable layer the seven-inch meter requires on the same port. */
+-    public enum Transport { DIRECT, KCP, TAILING_TCP, ZEEHO_TCP }
++     *  the ikcp conv=3 reliable layer the seven-inch meter requires on the same port.
++     *  HONDA_TCP is the 亿连/EasyConnection PXC session the Honda China dashes use (NS125LA, NS150LA,
++     *  NWG150): H.264 framed as [u32 length][Annex-B] over TCP 10920, pulled per frame by 0x72. */
++    public enum Transport { DIRECT, KCP, TAILING_TCP, ZEEHO_TCP, HONDA_TCP }
+     public StreamProfile(int width,int height,int fps,int bitrate,int rotation,Scale scale) {
+         this(width,height,fps,bitrate,rotation,scale,Codec.H264,80,Transport.DIRECT);
+     }
+@@ -29,7 +31,11 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
+     public static StreamProfile jpeg43(){return new StreamProfile(480,272,10,1500000,0,Scale.FIT,Codec.JPEG,80);}
+     public static StreamProfile tailing43(){return new StreamProfile(480,272,20,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.TAILING_TCP);}
+     public static StreamProfile zeeho62(){return new StreamProfile(1024,480,25,2500000,0,Scale.FIT,Codec.H264,80,Transport.ZEEHO_TCP);}
+-    public String label(){return transport==Transport.ZEEHO_TCP?"极核 6.2 寸 H.264 / TCP":transport==Transport.TAILING_TCP?"台铃 4.3 寸 JPEG / TCP":codec==Codec.JPEG?"九号 4.3 寸 JPEG（测试）":transport==Transport.KCP?"九号 7 寸 H.264 / KCP（实验）":"九号 H.264";}
++    /** Honda China 7-inch dash (NWG150 / NS150LA): 896×768 @30, 4 Mbps, Baseline L3.1.
++     *  Sizes here are only the encoder target; the dash states its own canvas in the 0x10 media
++     *  configuration and that reply wins — see TailingConnection.mediaConfig. */
++    public static StreamProfile hondaNwg150(){return new StreamProfile(896,768,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.HONDA_TCP);}
++    public String label(){return transport==Transport.HONDA_TCP?"本田 7 寸 H.264 / PXC（实验）":transport==Transport.ZEEHO_TCP?"极核 6.2 寸 H.264 / TCP":transport==Transport.TAILING_TCP?"台铃 4.3 寸 JPEG / TCP":codec==Codec.JPEG?"九号 4.3 寸 JPEG（测试）":transport==Transport.KCP?"九号 7 寸 H.264 / KCP（实验）":"九号 H.264";}
+     public String encode(){return width+","+height+","+fps+","+bitrate+","+rotation+","+scale.ordinal()+","+codec.ordinal()+","+jpegQuality+","+transport.ordinal();}
+     public static StreamProfile decode(String text) {
+         String[] v=text.split(",");
+@@ -49,6 +55,7 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
+         if(transport==Transport.ZEEHO_TCP && (codec!=Codec.H264 || width!=1024 || height!=480))
+             throw new IllegalArgumentException("极核 TCP 模式需要 1024×480 H.264");
+         if(transport==Transport.TAILING_TCP && codec!=Codec.JPEG)throw new IllegalArgumentException("台铃TCP模式仅支持JPEG");
++        if(transport==Transport.HONDA_TCP && codec!=Codec.H264)throw new IllegalArgumentException("本田 PXC 模式仅支持H.264");
+         if(width<64||height<64||width>1920||height>1920||(long)width*height>2073600||width%2!=0||height%2!=0)
+             throw new IllegalArgumentException("宽高须为64–1920之间的偶数，总像素不超过1920×1080");
+         if(fps<5||fps>30||bitrate<250000||bitrate>8000000||rotation%90!=0||rotation<0||rotation>270||scale==null||codec==null||transport==null||jpegQuality<30||jpegQuality>95)
+diff --git a/android/app/src/main/java/com/example/carwithin/TailingConnection.java b/android/app/src/main/java/com/example/carwithin/TailingConnection.java
+index 808bf73..29e9c23 100644
+--- a/android/app/src/main/java/com/example/carwithin/TailingConnection.java
++++ b/android/app/src/main/java/com/example/carwithin/TailingConnection.java
+@@ -13,8 +13,17 @@ import java.util.*;
+ import java.util.concurrent.*;
+ import javax.crypto.Cipher;
+ 
+-/** PXC Android TCP session for the supported Tailing and Zeeho displays. */
++/**
++ * PXC (亿连 / EasyConnection) Android TCP session used by the Tailing, Zeeho and Honda dashes.
++ *
++ * <p>All three speak the same 10920/10921/10922/10930 skeleton; what differs is admission,
++ * identity fields and the per-frame pull. Honda is the strictest client: it wants the official
++ * app's package name, an echoed supportFunction, a media reply with encoder=3, and H.264 framed as
++ * {@code [u32 length][Annex-B]} with no prefix (see docs/ns125la-adaptation.md upstream).
++ */
+ final class TailingConnection implements AutoCloseable {
++    /** The Honda dashes only mirror the app whose package they expect; upstream iOS sends the same. */
++    private static final String HONDA_PACKAGE = "com.sundirohonda.app";
+     private final P2pController.Route route;
+     private final MirrorSession.Listener listener;
+     private final StreamProfile profile;
+@@ -24,8 +33,16 @@ final class TailingConnection implements AutoCloseable {
+     private String phoneId;
+     private boolean videoPrefixSent;
+     private volatile Socket reverseControl;
++    private volatile boolean switchFrontSent;
++    /** Canvas the dash asked for in the 0x10 media configuration; 0 until negotiated. */
++    private volatile int negotiatedWidth,negotiatedHeight;
+     private boolean zeeho(){return profile.transport()==StreamProfile.Transport.ZEEHO_TCP;}
+-    private String brand(){return zeeho()?"极核":"台铃";}
++    private boolean honda(){return profile.transport()==StreamProfile.Transport.HONDA_TCP;}
++    private String brand(){return zeeho()?"极核":honda()?"本田":"台铃";}
++    /** PXC control frames carry a reserved tag on some dashes; accept both framings. */
++    private boolean lenientTag(){return zeeho()||honda();}
++    int negotiatedWidth(){return negotiatedWidth;}
++    int negotiatedHeight(){return negotiatedHeight;}
+     private volatile boolean closed;
+     private volatile Socket video;
+     private volatile IOException failure;
+@@ -48,8 +65,9 @@ final class TailingConnection implements AutoCloseable {
+         }
+         listener.stats(brand()+" Wi-Fi 已连接 · 正在协商投屏会话");
+         try(Socket s=outbound(10930)) {
+-            s.getOutputStream().write(TailingProtocol.message(0x70000010,new JSONObject().put("phoneType","Android").put("packageName",context.getPackageName()).toString()));
+-            TailingProtocol.Message reply=TailingProtocol.read(s.getInputStream(),zeeho());
++            String pkg=honda()?HONDA_PACKAGE:context.getPackageName();
++            s.getOutputStream().write(TailingProtocol.message(0x70000010,new JSONObject().put("phoneType","Android").put("packageName",pkg).toString()));
++            TailingProtocol.Message reply=TailingProtocol.read(s.getInputStream(),lenientTag());
+             if(reply.command()!=0x70000011||!json(reply).optBoolean("status"))throw new IOException("仪表未接受投屏连接请求");
+         }
+         long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);
+@@ -95,33 +113,64 @@ final class TailingConnection implements AutoCloseable {
+             if(port==10921) { auxiliary(s);return; }
+             InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
+             while(!closed) {
+-                TailingProtocol.Message m=TailingProtocol.read(in,zeeho());int cmd=m.command();String response=null;boolean reply=true;
++                TailingProtocol.Message m=TailingProtocol.read(in,lenientTag());int cmd=m.command();String response=null;boolean reply=true;
+                 switch(cmd) {
+                     case 0x10000:case 0x20000:case 0x10740:case 0x10040:case 0x70000000:break;
+                     case 0x10690:case 0x10780:case 0x103e0:
+-                        if(!zeeho())throw new IOException("意外的 PXC 能力消息");
++                        if(!lenientTag())throw new IOException("意外的 PXC 能力消息");
+                         break;
+                     case 0x0:case 0x20591:case 0x70000001:reply=false;break;
+                     case 0x10010:
+                         JSONObject info=json(m);
+                         String name=info.optString("HUName");
+-                        if(zeeho() ? !route.target().name().equals(name)
++                        if(honda()) {
++                            // The Honda dashes answer with their own HUName; only require a real identity.
++                            if(name.isEmpty())throw new IOException("本田仪表未提供 HUName");
++                            listener.log(brand()+"身份："+name+" · channel="+info.optString("channel")
++                                +" · flavor="+info.optString("flavor")
++                                +" · 投屏="+info.optBoolean("supportScreenMirroring"));
++                        } else if(zeeho() ? !route.target().name().equals(name)
+                                 || !DeviceCatalog.zeehoCandidate(name) || !info.optBoolean("supportScreenMirroring")
+                                 : !"TL-DASH-V2".equals(name))
+                             throw new IOException("仪表身份或投屏能力与所选配置不一致");
+                         String huid=info.optString("HUID");if(huid.isEmpty())throw new IOException("仪表未提供会话身份");
+-                        instrumentIdentity=huid;response=phoneInfo(huid);identified.countDown();listener.log(brand()+"能力已核对："+name);break;
++                        instrumentIdentity=huid;response=phoneInfo(huid);identified.countDown();
++                        listener.log(brand()+"能力已核对："+name+(honda()?"（supportFunction 原样回显）":""));break;
+                     case 0x10450:
+-                        long time=System.currentTimeMillis();response=new JSONObject().put("time",time).put("currentTime",time+TimeZone.getDefault().getOffset(time)).put("currentTimeZone",TimeZone.getDefault().getID()).toString();break;
++                        long time=System.currentTimeMillis();
++                        response=new JSONObject().put("time",time)
++                            .put("currentTime",time+TimeZone.getDefault().getOffset(time))
++                            .put("currentTimeZone",TimeZone.getDefault().getID())
++                            // Honda stops pulling frames if the clock answer has no readable dateTime.
++                            .put("dateTime",new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss:SSS",java.util.Locale.US).format(new java.util.Date(time)))
++                            .toString();break;
++                    case 0x10430:case 0x10630:case 0x104a0:
++                        if(!honda())throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
++                        listener.log(brand()+"控制查询 0x"+Integer.toHexString(cmd)+" → 空确认");break;
+                     case 0x80000010:reply=false;break;
+                     case 0x20021:case 0x20031:reply=false;break; // Responses, never requests.
+-                    default:throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
++                    default:
++                        if(!honda())throw new IOException("未支持的 "+brand()+" 协商命令 0x"+Integer.toHexString(cmd));
++                        // Honda sends a few unnamed queries; answer cmd+1 instead of dropping the session.
++                        listener.log(brand()+"未命名控制命令 0x"+Integer.toHexString(cmd)+" → 回 0x"+Integer.toHexString(cmd+1));break;
++                }
++                if(cmd==0x103e0 && honda()) {
++                    // Honda wants only the serial verdict, not a generic cmd+1 reply.
++                    JSONObject sn=new JSONObject().put("isOk",true).put("errCode",0).put("errMsg","")
++                        .put("id",json(m).optString("sn")).put("client_set","");
++                    sendControl(s,0x201c0,sn.toString());
++                    listener.log(brand()+"SN 校验通过 → 已回 0x000201c0");
++                    reply=false;
+                 }
+                 if(reply)sendControl(s,cmd+1,response);
+                 if(cmd==0x20000 && zeeho()) {
+                     reverseControl=s;
+                     sendControl(s,0x20590,"{\"control\":1}");
+                     threads.execute(()->zeehoKeepalive(s));
++                } else if(cmd==0x20000 && honda()) {
++                    // P2C channel: the dash may push frames here; keep it for a late SWITCH_FRONT.
++                    reverseControl=s;
++                    listener.log(brand()+"P2C 通道就绪（0x00020000）");
+                 } else if(cmd==0x20000) {
+                     sendControl(s,0x20490,"{\"status\":0}");
+                     sendControl(s,0x20020,display(2));
+@@ -163,15 +212,26 @@ final class TailingConnection implements AutoCloseable {
+                 .put("enableAccessibility",false).put("enableAOAHid",false).put("mode",mode).toString();
+     }
+     private static JSONObject json(TailingProtocol.Message m)throws Exception{return new JSONObject(new String(m.payload(),StandardCharsets.UTF_8));}
++    private static int u16(byte[] b,int at){return (b[at]&0xff)|((b[at+1]&0xff)<<8);}
++    private static long u32(byte[] b,int at){return (b[at]&0xffL)|((b[at+1]&0xffL)<<8)|((b[at+2]&0xffL)<<16)|((b[at+3]&0xffL)<<24);}
+     private String phoneInfo(String huid)throws Exception {
+         Cipher rsa=Cipher.getInstance("RSA/ECB/PKCS1Padding");rsa.init(Cipher.ENCRYPT_MODE,keys.getPrivate());
+         byte[] identity=huid.getBytes(StandardCharsets.UTF_8);if(identity.length>117)throw new IOException("仪表身份长度异常");
+         signedIdentity=rsa.doFinal(identity);
+         JSONObject j=new JSONObject().put("pxcVersion","1.0.2").put("phoneUUID",phoneId).put("phoneBrand",Build.BRAND).put("phoneModel",Build.MODEL)
+-            .put("phoneOsVersion",Integer.toString(Build.VERSION.SDK_INT)).put("phoneOs","Android").put("package",context.getPackageName())
++            .put("phoneOsVersion",Integer.toString(Build.VERSION.SDK_INT)).put("phoneOs","Android")
++            .put("package",honda()?HONDA_PACKAGE:context.getPackageName())
+             .put("versionCode",BuildConfig.VERSION_CODE).put("token",0).put("pubkey",Base64.encodeToString(keys.getPublic().getEncoded(),Base64.NO_WRAP))
+-            .put("encryptedHUID",Base64.encodeToString(signedIdentity,Base64.NO_WRAP)).put("bluetoothName","").put("supportH264IFrame",zeeho());
+-        if(zeeho())j.put("supportFunctionEx",1073741952);else j.put("supportFunction",128);
++            .put("encryptedHUID",Base64.encodeToString(signedIdentity,Base64.NO_WRAP))
++            .put("bluetoothName",honda()?"CarWithin":"").put("supportH264IFrame",zeeho()||honda());
++        if(honda()) {
++            // Honda compares the phone profile with the official app; keep the fields it reads sane.
++            j.put("supportFunction",0).put("supportFunctionEx",0).put("appVersionFingerPrint","carwithin");
++        } else if(zeeho()) {
++            j.put("supportFunctionEx",1073741952);
++        } else {
++            j.put("supportFunction",128);
++        }
+         return j.toString();
+     }
+     private void auxiliary(Socket s)throws Exception {
+@@ -182,6 +242,29 @@ final class TailingConnection implements AutoCloseable {
+             int command=request.command(),token=request.token();byte[] payload=request.payload();
+             switch(command) {
+                 case 16:
++                    if(honda()) {
++                        byte[] b=payload;
++                        if(b.length<4)throw new IOException("本田媒体配置缺少尺寸");
++                        int w=u16(b,0), h=u16(b,2);
++                        if(w<240||w>1920||h<240||h>1080)throw new IOException("本田媒体尺寸超出范围："+w+"×"+h);
++                        int fps=b.length>=8?(int)u32(b,4):0;
++                        int requested=b.length>=12?(int)u32(b,8):2;
++                        int alignedW=w&~1, alignedH=(h%2==0)?h:h+1;
++                        negotiatedWidth=alignedW;negotiatedHeight=alignedH;
++                        if(!identified.await(5,TimeUnit.SECONDS))throw new IOException("媒体配置早于有效仪表身份");
++                        if(b.length>32) {
++                            byte[] echoed=Base64.decode(Arrays.copyOfRange(b,32,b.length),Base64.DEFAULT);
++                            if(!Arrays.equals(echoed,signedIdentity))
++                                listener.log("本田媒体身份回显与本次签名不一致（继续，按容错处理）");
++                        }
++                        // Encoder field must read back as 3 (MediaCodec); sizes are the dash's own.
++                        byte[] response=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
++                            .putInt(3).putShort((short)alignedW).putShort((short)alignedH).array();
++                        out.write(TailingProtocol.auxiliary(17,token,response));out.flush();configured=true;
++                        listener.log("本田媒体配置：仪表要求 "+w+"×"+h+"，帧率 "+fps+"，请求编码 "+requested
++                            +" → 回 0x0011 编码 3 / "+alignedW+"×"+alignedH);
++                        break;
++                    }
+                     if(payload.length<32)throw new IOException("台铃媒体配置过短");
+                     int dimensions=ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                     int expected=zeeho()?(488<<16|1024):(272<<16|480);
+@@ -222,12 +305,22 @@ final class TailingConnection implements AutoCloseable {
+     void sendAvc(byte[] annexB)throws IOException {
+         check();
+         Socket s=video;
+-        if(s==null)throw new IOException("极核视频通道未连接");
+-        s.setSoTimeout(5000);
+-        if(!TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8)))
+-            throw new IOException("极核逐帧请求格式不匹配");
++        if(s==null)throw new IOException(brand()+"视频通道未连接");
++        s.setSoTimeout(honda()?3000:5000);
++        boolean pulled;
++        try {
++            pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
++        } catch(java.net.SocketTimeoutException waited) {
++            // Honda can hold the frame request until it is told to enter the mirror page.
++            if(!honda()||switchFrontSent||reverseControl==null)throw waited;
++            switchFrontSent=true;
++            listener.log(brand()+"未收到逐帧拉取，补发 0x000201d0 SWITCH_FRONT");
++            sendControl(reverseControl,0x201d0,null);
++            pulled=TailingProtocol.feedback(TailingProtocol.exact(s.getInputStream(),8));
++        }
++        if(!pulled)throw new IOException(brand()+"逐帧请求格式不匹配");
+         OutputStream out=s.getOutputStream();
+-        if(!videoPrefixSent){out.write(new byte[8]);videoPrefixSent=true;}
++        if(!honda()&&!videoPrefixSent){out.write(new byte[8]);videoPrefixSent=true;}
+         out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(annexB.length).array());
+         out.write(annexB);
+         out.flush();
+diff --git a/android/app/src/test/java/com/example/carwithin/ProfileTest.java b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+index 9718669..1dec8e2 100644
+--- a/android/app/src/test/java/com/example/carwithin/ProfileTest.java
++++ b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+@@ -58,4 +58,20 @@ public class ProfileTest {
+         Target bound=new Target("DIRECT-9c4hTest","02:00:00:00:00:ab");
+         assertFalse(bound.matches("DIRECT-9c4hOther","02:00:00:00:00:ac"));
+     }
++    @Test public void hondaPresetSpeaksPxcWithH264AndRecognisesItsHotspotNames() {
++        StreamProfile honda=StreamProfile.hondaNwg150();
++        assertEquals(new StreamProfile(896,768,30,4000000,0,StreamProfile.Scale.FIT,
++            StreamProfile.Codec.H264,80,StreamProfile.Transport.HONDA_TCP),honda);
++        assertEquals(honda,StreamProfile.decode(honda.encode()));
++        assertEquals(31,honda.avcLevel());
++        assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-NWG150-C885B9"));
++        assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-SDH-A1B2C3"));
++        assertTrue(DeviceCatalog.hondaCandidate("DIRECT-LA-123456"));
++        assertFalse(DeviceCatalog.hondaCandidate("DIRECT-9c4hTest"));
++        assertFalse(DeviceCatalog.hondaCandidate("ZEEHO-ABC123"));
++    }
++    @Test(expected=IllegalArgumentException.class) public void hondaCannotUseJpeg() {
++        new StreamProfile(896,768,30,4000000,0,StreamProfile.Scale.FIT,
++            StreamProfile.Codec.JPEG,80,StreamProfile.Transport.HONDA_TCP);
++    }
+ }
+-- 
+2.55.0.windows.2
+

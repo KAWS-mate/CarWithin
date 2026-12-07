@@ -1,0 +1,4 @@
+# Patches are byte-exact artefacts: never apply end-of-line conversion on them.
+# (The rest of the repo uses core.autocrlf=true on Windows, which would rewrite the
+#  patch bodies to CRLF on checkout and make `git am` complain.)
+*.patch -text

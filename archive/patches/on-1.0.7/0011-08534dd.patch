@@ -1,0 +1,113 @@
+From 08534ddb26546f53e3c669a155eb1ab71eac088e Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Thu, 3 Dec 2026 13:21:12 +0800
+Subject: [PATCH 11/15] =?UTF-8?q?CarLife=20=E7=94=BB=E5=B8=83=E5=AF=B9?=
+ =?UTF-8?q?=E9=BD=90=E4=BB=AA=E8=A1=A8=EF=BC=9A=E6=9C=AC=E7=94=B0=E8=AF=B7?=
+ =?UTF-8?q?=E6=B1=82=201024=C3=97608=EF=BC=8C=E9=A2=84=E8=AE=BE=E5=90=8C?=
+ =?UTF-8?q?=E6=AD=A5=EF=BC=9B=E7=89=88=E6=9C=AC=201.0.7.13?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 ++--
+ .../example/carwithin/ProjectionService.kt    | 20 ++++++++++++++-----
+ .../com/example/carwithin/StreamProfile.java  |  8 ++++----
+ .../com/example/carwithin/ProfileTest.java    |  2 +-
+ 4 files changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index ac4b65f..19f7b24 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 12
+-        versionName = "1.0.7.12"
++        versionCode = 13
++        versionName = "1.0.7.13"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 35d78d3..82c8751 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -255,7 +255,13 @@ class ProjectionService : Service() {
+         if (source != null) return
+         if (state.value.testPattern) stopOutput()
+         keepRunning()
+-        val session = CarLifeSession(state.value.fps)
++        // Ask CarLife for the dash's own canvas so nothing has to be rescaled: Honda negotiates
++        // 1024×608. Other models keep the historical 848×480 capture.
++        val requestWidth = if (state.value.model == InstrumentModel.HONDA_NWG150)
++            state.value.model.profile.width() else InstrumentOutput.WIDTH
++        val requestHeight = if (state.value.model == InstrumentModel.HONDA_NWG150)
++            state.value.model.profile.height() else InstrumentOutput.HEIGHT
++        val session = CarLifeSession(state.value.fps, requestWidth, requestHeight)
+         source = session
+         autoOutput = withInstrument
+         needsVehicleNavigation = withInstrument && state.value.model.supportsVehicleBle && vehicleBle.state.value.saved != null
+@@ -483,8 +489,12 @@ class ProjectionService : Service() {
+         super.onDestroy()
+     }
+ 
+-    private inner class CarLifeSession(fps: Int) : CarLifeLink.Callback, H264Decoder.Listener {
+-        val link = CarLifeLink(this, InstrumentOutput.WIDTH, InstrumentOutput.HEIGHT, fps)
++    private inner class CarLifeSession(
++        fps: Int,
++        requestedWidth: Int = InstrumentOutput.WIDTH,
++        requestedHeight: Int = InstrumentOutput.HEIGHT,
++    ) : CarLifeLink.Callback, H264Decoder.Listener {
++        val link = CarLifeLink(this, requestedWidth, requestedHeight, fps)
+             .apply { configure(CarLifeHost.detect(this@ProjectionService)) }
+         private val surfaceDecoder = SurfaceAvcDecoder(main)
+         private var instrumentDecoder: H264Decoder? = null
+@@ -495,8 +505,8 @@ class ProjectionService : Service() {
+         private var lastReceived = 0L
+         private var lastRendered = 0L
+         private var lastRequested = 0L
+-        private var width = InstrumentOutput.WIDTH
+-        private var height = InstrumentOutput.HEIGHT
++        private var width = requestedWidth
++        private var height = requestedHeight
+         private var lastPts = 0L
+         private var lastReport = 0L
+         private var closed = false
+diff --git a/android/app/src/main/java/com/example/carwithin/StreamProfile.java b/android/app/src/main/java/com/example/carwithin/StreamProfile.java
+index 2d4f27d..e72b5a2 100644
+--- a/android/app/src/main/java/com/example/carwithin/StreamProfile.java
++++ b/android/app/src/main/java/com/example/carwithin/StreamProfile.java
+@@ -31,10 +31,10 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
+     public static StreamProfile jpeg43(){return new StreamProfile(480,272,10,1500000,0,Scale.FIT,Codec.JPEG,80);}
+     public static StreamProfile tailing43(){return new StreamProfile(480,272,20,1500000,0,Scale.FIT,Codec.JPEG,80,Transport.TAILING_TCP);}
+     public static StreamProfile zeeho62(){return new StreamProfile(1024,480,25,2500000,0,Scale.FIT,Codec.H264,80,Transport.ZEEHO_TCP);}
+-    /** Honda China 7-inch dash (NWG150 / NS150LA): 896×768 @30, 4 Mbps, Baseline L3.1.
+-     *  Sizes here are only the encoder target; the dash states its own canvas in the 0x10 media
+-     *  configuration and that reply wins — see TailingConnection.mediaConfig. */
+-    public static StreamProfile hondaNwg150(){return new StreamProfile(896,768,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.HONDA_TCP);}
++    /** Honda China 7-inch dash (NWG150 / NS150LA): the dash negotiates 1024×608 in its 0x10 media
++     *  configuration, so the preset matches it and CarLife is asked for the same canvas — the stream
++     *  then needs no rescaling at either end. 4 Mbps, Baseline L3.1. */
++    public static StreamProfile hondaNwg150(){return new StreamProfile(1024,608,30,4000000,0,Scale.FIT,Codec.H264,80,Transport.HONDA_TCP);}
+     public String label(){return transport==Transport.HONDA_TCP?"本田 7 寸 H.264 / PXC（实验）":transport==Transport.ZEEHO_TCP?"极核 6.2 寸 H.264 / TCP":transport==Transport.TAILING_TCP?"台铃 4.3 寸 JPEG / TCP":codec==Codec.JPEG?"九号 4.3 寸 JPEG（测试）":transport==Transport.KCP?"九号 7 寸 H.264 / KCP（实验）":"九号 H.264";}
+     public String encode(){return width+","+height+","+fps+","+bitrate+","+rotation+","+scale.ordinal()+","+codec.ordinal()+","+jpegQuality+","+transport.ordinal();}
+     public static StreamProfile decode(String text) {
+diff --git a/android/app/src/test/java/com/example/carwithin/ProfileTest.java b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+index da3fc00..3dceb02 100644
+--- a/android/app/src/test/java/com/example/carwithin/ProfileTest.java
++++ b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+@@ -60,7 +60,7 @@ public class ProfileTest {
+     }
+     @Test public void hondaPresetSpeaksPxcWithH264AndRecognisesItsHotspotNames() {
+         StreamProfile honda=StreamProfile.hondaNwg150();
+-        assertEquals(new StreamProfile(896,768,30,4000000,0,StreamProfile.Scale.FIT,
++        assertEquals(new StreamProfile(1024,608,30,4000000,0,StreamProfile.Scale.FIT,
+             StreamProfile.Codec.H264,80,StreamProfile.Transport.HONDA_TCP),honda);
+         assertEquals(honda,StreamProfile.decode(honda.encode()));
+         assertEquals(31,honda.avcLevel());
+-- 
+2.55.0.windows.2
+

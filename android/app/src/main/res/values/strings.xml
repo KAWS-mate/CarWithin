@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">CarWithin</string>
+    <!-- 与官方包共存时的桌面名称 -->
+    <string name="app_name_variant">CarWithin 小米版</string>
 </resources>
