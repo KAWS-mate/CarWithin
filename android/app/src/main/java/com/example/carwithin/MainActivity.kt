@@ -604,6 +604,24 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Group("连接日志") {
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${state.logs.size} 条 · 复制时带上版本与机型",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f))
+                                            TextButton(onClick = {
+                                                val header = "CarWithin 小米版 ${BuildConfig.VERSION_NAME}"
+                                                    .plus("（${BuildConfig.VERSION_CODE}）\n")
+                                                    .plus("${Build.MODEL} · Android ${Build.VERSION.RELEASE}\n")
+                                                    .plus("输出：${state.model.title} · 状态：${state.output}\n\n")
+                                                getSystemService(android.content.ClipboardManager::class.java)
+                                                    .setPrimaryClip(android.content.ClipData.newPlainText(
+                                                        "CarWithin 日志", header + state.logs.joinToString("\n")))
+                                                android.widget.Toast.makeText(this@MainActivity,
+                                                    "已复制 ${state.logs.size} 条日志", android.widget.Toast.LENGTH_SHORT).show()
+                                            }) { Text("复制日志") }
+                                        }
                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
                                         else state.logs.forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                                             style = MaterialTheme.typography.bodySmall) }
