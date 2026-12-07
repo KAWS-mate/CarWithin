@@ -1,0 +1,138 @@
+From 205f9601a7a94b3826f6019042105a98a888f56a Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Mon, 7 Dec 2026 12:00:16 +0800
+Subject: [PATCH 4/4] =?UTF-8?q?=E7=9C=81=E7=94=B5=E4=BF=AE=E6=AD=A3?=
+ =?UTF-8?q?=EF=BC=9ACarLife=20=E9=BB=98=E8=AE=A4=E5=B8=A7=E7=8E=87=2060?=
+ =?UTF-8?q?=E2=86=9230=EF=BC=9B=E5=94=A4=E9=86=92=E9=94=81=E5=8F=AA?=
+ =?UTF-8?q?=E5=9C=A8=E6=8A=95=E5=B1=8F=E6=9C=9F=E9=97=B4=E6=8C=81=E6=9C=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 上游 1.0.10 的 DEFAULT_CARLIFE_FPS=60 让解码/渲染工作量翻三倍，本地版默认改为 30
+  （设置仍可选 20/30/60，20 最省电）
+- 1.0.10 原本没有唤醒锁：补 PARTIAL_WAKE_LOCK + WIFI_MODE_FULL_HIGH_PERF，
+  但只在 output != null（正在往仪表推流）时持有，预览 CarLife 或只开 CarLife 时不持锁，
+  停止投屏立即释放并记日志；清单补 WAKE_LOCK 权限
+- 版本 1.0.10.18 / versionCode 18
+---
+ android/app/build.gradle.kts                  |  4 +-
+ android/app/src/main/AndroidManifest.xml      |  2 +
+ .../example/carwithin/ProjectionService.kt    | 45 ++++++++++++++++++-
+ 3 files changed, 48 insertions(+), 3 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 0ab01ec..d814a41 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = 17
+-        versionName = "1.0.10.17"
++        versionCode = 18
++        versionName = "1.0.10.18"
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index e637da9..95be657 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -17,6 +17,8 @@
+     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
++    <!-- 息屏推流需要，仅投屏期间持有 -->
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
+     <queries>
+         <package android:name="com.oplus.ocar" />
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 035d2dd..0c28567 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.update
+ import java.util.concurrent.Executors
+ 
+ internal val carLifeFrameRates = listOf(20, 30, 60)
+-private const val DEFAULT_CARLIFE_FPS = 60
++private const val DEFAULT_CARLIFE_FPS = 30
+ 
+ internal fun browserCanvasSize(width: Int, height: Int): Pair<Int, Int>? {
+     if (width !in 320..8192 || height !in 320..8192) return null
+@@ -528,6 +528,7 @@ class ProjectionService : Service() {
+             },
+         )
+         output = session
++        syncLocks()
+         if (!testPattern) source?.enableInstrument(true)
+         mutableState.update { it.copy(
+             outputRunning = true,
+@@ -557,6 +558,7 @@ class ProjectionService : Service() {
+     private fun stopOutput(message: String = "投屏已停止") {
+         val session = output ?: return
+         output = null
++        syncLocks()
+         session.stop()
+         source?.enableInstrument(browserUsesJpeg)
+         mutableState.update { it.copy(outputRunning = false, testPattern = false, output = message) }
+@@ -677,6 +679,46 @@ class ProjectionService : Service() {
+         mutableState.update { it.copy(logs = (listOf(message) + it.logs).take(30)) }
+     }
+ 
++    private var wakeLock: android.os.PowerManager.WakeLock? = null
++    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
++
++    /**
++     * Hold the CPU and the Wi-Fi radio only while frames are actually being pushed to an instrument.
++     *
++     * <p>Streaming with the screen off needs these or the encoder and the P2P socket stall; but
++     * previewing CarLife on the phone, or sitting in CarLife without an instrument, must not keep the
++     * device awake — that was the avoidable part of the drain.
++     */
++    private fun holdLocks() {
++        var acquired = false
++        if (wakeLock == null) {
++            wakeLock = getSystemService(android.os.PowerManager::class.java)
++                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "CarWithin:encode")
++                ?.apply { setReferenceCounted(false); acquire() }
++            acquired = wakeLock != null
++        }
++        if (wifiLock == null) {
++            wifiLock = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
++                ?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CarWithin:wifi")
++                ?.apply { setReferenceCounted(false); acquire() }
++            acquired = acquired || wifiLock != null
++        }
++        if (acquired) record("已保持 CPU 与 Wi-Fi 唤醒（仅投屏期间）")
++    }
++
++    private fun releaseLocks() {
++        val held = wakeLock != null || wifiLock != null
++        wakeLock?.let { if (it.isHeld) it.release() }
++        wifiLock?.let { if (it.isHeld) it.release() }
++        wakeLock = null
++        wifiLock = null
++        if (held) record("已释放 CPU 与 Wi-Fi 唤醒")
++    }
++
++    /** Locks follow the instrument output, not the CarLife session. */
++    private fun syncLocks() {
++        if (output != null) holdLocks() else releaseLocks()
++    }
+     private fun keepRunning() {
+         if (foreground) return
+         startService(Intent(this, ProjectionService::class.java))
+@@ -703,6 +745,7 @@ class ProjectionService : Service() {
+     }
+ 
+     override fun onDestroy() {
++        releaseLocks()
+         main.removeCallbacks(stopBatteryDiscoveryTask)
+         batteryHistory.stop()
+         stopBrowser()
+-- 
+2.55.0.windows.2
+

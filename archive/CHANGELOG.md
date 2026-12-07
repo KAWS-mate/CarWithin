@@ -138,3 +138,7 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
 前两项已作为两个独立 PR 提交上游（`feature/carwith-protocol`、`feature/honda-nwg150`）。
 
 `versionName 1.0.10.17 / versionCode 17`，83 项单元测试通过。
+- **省电修正（1.0.10.18）**：上游把 CarLife 默认帧率提到 60，本分支默认改回 **30**（设置里仍可选 20/60，
+  想更省电选 20）。1.0.10 原本没有任何唤醒锁，现按「只在往仪表推流时持有」补回：预览 CarLife 或只开着
+  CarLife 不发仪表时，不再保持 CPU/Wi-Fi 唤醒，停止推流即释放（日志会写「已释放 CPU 与 Wi-Fi 唤醒」）。
+  `versionName 1.0.10.18 / versionCode 18`。
