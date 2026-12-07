@@ -116,3 +116,11 @@ v1.0.6 (1c0a6ef)
 ```
 
 三个上游标签共享一条线性历史；本地两个分支各自从对应上游标签派生，未回推上游。
+## 2026-12-07：基线前移到 1.0.10 与上游贡献
+
+- 本地分支 `xiaomi/android-1.0.10`（基于 `origin/main 660741d`）= 上游 1.0.10 + CarWith 协议 + NWG150 + 本地私有配置。
+- 上游贡献分支（已推送 `KAWS-mate/CarWithin`）：
+  - `feature/carwith-protocol` → `d4c51ee` 小米 CarWith 的 CarLife 4.1 协商与延后开通道
+  - `feature/honda-nwg150` → `3ad89ae` 新增五羊本田 NWG150 7 寸预设与设备名匹配
+- 旧分支 `xiaomi/android-1.0.7` 保留（1.0.7 时代完整功能，作对照与回退）。
+- 归档补丁目录新增 `archive/patches/on-1.0.10/`，旧的 `on-1.0.7` 与 `on-1.0.0` 保持冻结。

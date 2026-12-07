@@ -1,0 +1,101 @@
+From 3d72bee5b338741ea36be80628de972a6e9e3d32 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Mon, 7 Dec 2026 09:46:22 +0800
+Subject: [PATCH 2/3] =?UTF-8?q?=E6=96=B0=E5=A2=9E=E4=BA=94=E7=BE=8A?=
+ =?UTF-8?q?=E6=9C=AC=E7=94=B0=20NWG150=207=20=E5=AF=B8=E9=A2=84=E8=AE=BE?=
+ =?UTF-8?q?=E4=B8=8E=E8=AE=BE=E5=A4=87=E5=90=8D=E5=8C=B9=E9=85=8D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+实车（NWG150，7 寸 1024×608）观察：Wi-Fi Direct 设备名是 NWG150-C885B9，
+DIRECT-go- 前缀只出现在热点 SSID 上，所以现有 DIRECT-go-SDH- / DIRECT-LA-
+两条匹配都命中不了它。本提交新增：
+- InstrumentModel.HONDA_NWG150，复用 NS150LA 的 EasyConn/PXC 方言，
+  画布 1024×608 @30fps / 4Mbps（仪表 0x10 报文实测值）
+- 设备名同时接受 NWG150-xxxxxx 与 DIRECT-go-NWG150-xxxxxx
+- 型号菜单「本田」分组加入该档；新增 HondaNwg150Test
+---
+ .../com/example/carwithin/InstrumentOutput.kt |  4 +++
+ .../com/example/carwithin/MainActivity.kt     |  2 +-
+ .../com/example/carwithin/HondaNwg150Test.kt  | 33 +++++++++++++++++++
+ 3 files changed, 38 insertions(+), 1 deletion(-)
+ create mode 100644 android/app/src/test/java/com/example/carwithin/HondaNwg150Test.kt
+
+diff --git a/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt b/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
+index eb6faeb..0055c01 100644
+--- a/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
++++ b/android/app/src/main/java/com/example/carwithin/InstrumentOutput.kt
+@@ -29,6 +29,9 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
+     HONDA_NS150LA("新大洲本田 NS150LA（实验）", StreamProfile.easyConn(896,768,30,4000000,StreamProfile.Transport.NS150LA_TCP)),
+     HONDA_NS150GX("本田 NS150GX（25 款，实验）", StreamProfile.easyConn(1600,700,30,4000000,StreamProfile.Transport.NS150GX_TCP)),
+     HONDA_NS125LA("本田 NS125LA 5 寸 TFT（实验）", StreamProfile.easyConn(800,480,24,4194304,StreamProfile.Transport.NS125LA_TCP)),
++    // 五羊本田 NWG150（7 寸 1024×608）。与 NS150LA 同一套 EasyConn/PXC 方言，实车验证的差异只在
++    // 热点发现：它的 Wi-Fi Direct 设备名是 NWG150-xxxxxx（无 DIRECT-go- 前缀，前缀只出现在 SSID 上）。
++    HONDA_NWG150("本田 NWG150 7 寸（实验）", StreamProfile.easyConn(1024,608,30,4000000,StreamProfile.Transport.NS150LA_TCP)),
+     ZONGSHEN_RT150E("赛科龙 RT150E 5 寸（实验）", StreamProfile.easyConn(480,720,24,4194304,StreamProfile.Transport.RT150E_TCP)),
+     CFMOTO_5("春风 5 寸（实验）", StreamProfile.easyConn(800, 386, 25, 2500000)),
+     CFMOTO_62("春风 6.2 寸（实验）", StreamProfile.easyConn(1024, 516, 30, 4500000)),
+@@ -68,6 +71,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
+         KOVE_625X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD, MORINI_XCAPE_1200 -> !name.isNullOrBlank()
+         HONDA_NS150LA, HONDA_NS150GX -> name?.startsWith("DIRECT-go-SDH-", ignoreCase = true) == true
+         HONDA_NS125LA -> name?.startsWith("DIRECT-LA-", ignoreCase = true) == true
++        HONDA_NWG150 -> name?.matches(Regex("(?i)(?:DIRECT-go-)?NWG150-[A-Za-z0-9]{6}")) == true
+         ZONGSHEN_RT150E -> name?.startsWith("ZS_", ignoreCase = true) == true
+         CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_675SRR, CFMOTO_500SR ->
+             name?.matches(Regex("(?i)(?:DIRECT-)?CFMOTO[-_][A-Za-z0-9-]+")) == true
+diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+index d41f0d2..99b2058 100644
+--- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
++++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+@@ -121,7 +121,7 @@ private val instrumentBrands = listOf(
+     "极核" to listOf(InstrumentModel.ZEEHO, InstrumentModel.ZEEHO_AE5I, InstrumentModel.ZEEHO_SEPLUS, InstrumentModel.ZEEHO_AE2, InstrumentModel.ZEEHO_AE4I),
+     "春风" to listOf(InstrumentModel.CFMOTO_5, InstrumentModel.CFMOTO_62, InstrumentModel.CFMOTO_700MT,
+         InstrumentModel.CFMOTO_800MT, InstrumentModel.CFMOTO_675SRR, InstrumentModel.CFMOTO_500SR),
+-    "本田" to listOf(InstrumentModel.HONDA_NS150LA, InstrumentModel.HONDA_NS125LA, InstrumentModel.HONDA_NS150GX),
++    "本田" to listOf(InstrumentModel.HONDA_NS150LA, InstrumentModel.HONDA_NS125LA, InstrumentModel.HONDA_NS150GX, InstrumentModel.HONDA_NWG150),
+     "赛科龙" to listOf(InstrumentModel.ZONGSHEN_RT150E),
+     "贝纳利" to listOf(InstrumentModel.BENELLI_TRK),
+     "无极" to listOf(InstrumentModel.VOGE_DS800X, InstrumentModel.VOGE_SR150C),
+diff --git a/android/app/src/test/java/com/example/carwithin/HondaNwg150Test.kt b/android/app/src/test/java/com/example/carwithin/HondaNwg150Test.kt
+new file mode 100644
+index 0000000..36f259b
+--- /dev/null
++++ b/android/app/src/test/java/com/example/carwithin/HondaNwg150Test.kt
+@@ -0,0 +1,33 @@
++package com.example.carwithin
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * 五羊本田 NWG150（7 寸 1024×608）。实车观察：Wi-Fi Direct 设备名是 `NWG150-C885B9`，
++ * `DIRECT-go-` 前缀只出现在热点 SSID（`DIRECT-go-NWG150-C885B9`）上，所以两种形态都要能匹配。
++ */
++class HondaNwg150Test {
++    @Test
++    fun presetUsesTheVerifiedCanvasAndEasyConnDialect() {
++        val profile = InstrumentModel.HONDA_NWG150.profile!!
++        assertEquals(1024, profile.width())
++        assertEquals(608, profile.height())
++        assertEquals(30, profile.fps())
++        assertEquals(4000000, profile.bitrate())
++        assertEquals(StreamProfile.Transport.NS150LA_TCP, profile.transport())
++        assertTrue(profile.easyConn())
++        assertTrue(InstrumentModel.HONDA_NWG150.usesNamedAp)
++    }
++
++    @Test
++    fun matchesBothTheDeviceNameAndTheHotspotSsid() {
++        assertTrue(InstrumentModel.HONDA_NWG150.matches("NWG150-C885B9"))
++        assertTrue(InstrumentModel.HONDA_NWG150.matches("DIRECT-go-NWG150-C885B9"))
++        assertFalse(InstrumentModel.HONDA_NWG150.matches("DIRECT-go-SDH-A1B2C3"))
++        assertFalse(InstrumentModel.HONDA_NWG150.matches("DIRECT-LA-123456"))
++        assertFalse(InstrumentModel.HONDA_NWG150.matches(null))
++    }
++}
+-- 
+2.55.0.windows.2
+

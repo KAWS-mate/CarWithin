@@ -1,7 +1,7 @@
 # 交接手册 · CarWithin Android（小米 CarWith 分支）
 
 > 适用对象：接手这个本地改造的人（包括几个月后的自己）。
-> 快照时间：**2026-12-02**　当前分支：`xiaomi/android-1.0.7`　基线：上游 `android-v1.0.7`
+> 快照时间：**2026-12-07**　当前分支：`xiaomi/android-1.0.10`　基线：上游 `android-v1.0.10`
 > 配套文档：[开发手册](DEVELOPMENT.md) · [归档索引](archive/INDEX.md) · [决策记录](archive/DECISIONS.md)
 
 ---
@@ -17,7 +17,7 @@ CarWithin 让手机「扮演车机」：接管本机 CarLife，把画面再投�
 | 代码 | 可编译，分支 `xiaomi/android-1.0.7`，工作区干净 |
 | 单测 | **56 项全部通过** |
 | Lint | **0 error / 40 warning**（存量风格项） |
-| 产物 | `.toolchain/out/CarWithin-1.0.7-xiaomi-honda.apk`（1.0.7 / versionCode 6 / debug 签名） |
+| 产物 | `.toolchain/out/CarWithin-1.0.10.17-xiaomi-honda.apk`（1.0.7 / versionCode 6 / debug 签名） |
 | **真机验证** | **未完成**：小米 CarWith 出画、本田 NWG150 投屏都还没在我们手上跑通一次 |
 
 > 一句话风险提示：**代码层面全部就绪，卡点在真机联调**。接手第一件事就是装机看日志。

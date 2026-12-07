@@ -1,0 +1,285 @@
+From 5117dd7756764fb230b779907597500ef2875405 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Mon, 7 Dec 2026 11:53:25 +0800
+Subject: [PATCH 3/3] =?UTF-8?q?=E5=88=87=E5=88=B0=201.0.10=20=E5=9F=BA?=
+ =?UTF-8?q?=E7=BA=BF=E7=9A=84=E6=9C=AC=E5=9C=B0=E7=89=88=EF=BC=9A=E7=8B=AC?=
+ =?UTF-8?q?=E7=AB=8B=E5=8C=85=E5=90=8D=E3=80=81=E5=9B=9B=E4=BD=8D=E7=89=88?=
+ =?UTF-8?q?=E6=9C=AC=E5=8F=B7=E3=80=81=E6=9B=B4=E6=96=B0=E6=A3=80=E6=9F=A5?=
+ =?UTF-8?q?=E5=B1=8F=E8=94=BD=E3=80=81=E5=85=BC=E5=AE=B9=E6=80=A7=E8=A1=A8?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- applicationId 改为 com.xmz28.carwithin.xiaomi，桌面名「CarWithin 小米版」
+- versionCode 17 / versionName 1.0.10.17（第四位与 versionCode 同值）
+- AndroidUpdates.selfHosted：独立包不参与官方更新检查
+- README 兼容性表补小米 CarWith 4.0.23 与五羊本田 NWG150 两条实测记录
+---
+ android/README.md                             |  2 +
+ android/app/build.gradle.kts                  |  7 +-
+ android/app/src/main/AndroidManifest.xml      |  4 +-
+ .../com/example/carwithin/AndroidUpdates.kt   |  8 ++
+ android/app/src/main/res/values/strings.xml   |  2 +
+ android/tools/bump-version.ps1                | 50 ++++++++++
+ android/tools/release.ps1                     | 93 +++++++++++++++++++
+ 7 files changed, 161 insertions(+), 5 deletions(-)
+ create mode 100644 android/tools/bump-version.ps1
+ create mode 100644 android/tools/release.ps1
+
+diff --git a/android/README.md b/android/README.md
+index 1811e3f..a257fc0 100644
+--- a/android/README.md
++++ b/android/README.md
+@@ -56,6 +56,8 @@ BMS 继续仅读取数据。本版完善部分设备的保护、告警及 MOS 
+ | 九号 4.3 寸 | Redmi K30 5G（Android 13）与一台实车已验证配对、自动唤醒与投屏 |
+ | 九号 7 寸 | 实验模式，待对应仪表验证 |
+ | 台铃 4.3 寸、极核 6.2 寸 | 已接入协议预设，待 CarWithin 真机验证 |
++| 小米 CarWith 4.0.23-20261016（HyperOS） | 已验证 CarLife 4.1 协商、七通道、加密、画布与首帧（2026-12） |
++| 五羊本田 NWG150 7 寸 | 已验证 Wi-Fi Direct 发现（`NWG150-xxxxxx`）、身份核对与 1024×608 出画 |
+ 
+ ## 从源码构建
+ 
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 341c3c8..0ab01ec 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -10,11 +10,12 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId = "com.xmz28.carwithin"
++        applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = 5
+-        versionName = "1.0.10"
++        versionCode = 17
++        versionName = "1.0.10.17"
++        buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+diff --git a/android/app/src/main/AndroidManifest.xml b/android/app/src/main/AndroidManifest.xml
+index 8e22dc7..e637da9 100644
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -32,7 +32,7 @@
+         android:dataExtractionRules="@xml/data_extraction_rules"
+         android:fullBackupContent="@xml/backup_rules"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="@string/app_name_variant"
+         android:roundIcon="@mipmap/ic_launcher_round"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.CarWithin">
+@@ -57,7 +57,7 @@
+             android:supportsPictureInPicture="true"
+             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+             android:exported="true"
+-            android:label="@string/app_name"
++            android:label="@string/app_name_variant"
+             android:theme="@style/Theme.CarWithin"
+             android:windowSoftInputMode="adjustResize">
+             <intent-filter>
+diff --git a/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt b/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
+index 9db6841..f13489f 100644
+--- a/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
++++ b/android/app/src/main/java/com/example/carwithin/AndroidUpdates.kt
+@@ -11,6 +11,12 @@ import javax.net.ssl.HttpsURLConnection
+ 
+ internal object AndroidUpdates {
+     const val REPO = "https://github.com/xmz28/CarWithin"
++    /**
++     * False for builds shipped under their own application id (the Xiaomi variant).
++     * Those install next to the official release, so the official APK is not an update for them.
++     */
++    val selfHosted: Boolean get() = BuildConfig.APPLICATION_ID == BuildConfig.OFFICIAL_APPLICATION_ID
++
+     private const val API = "https://api.github.com/repos/xmz28/CarWithin/releases"
+     private const val MANIFEST = "update.json"
+     private const val DAY = 24 * 60 * 60 * 1000L
+@@ -40,6 +46,7 @@ internal object AndroidUpdates {
+     private data class Candidate(val release: Release, val assets: JSONArray, val published: String)
+ 
+     fun isDue(context: Context): Boolean {
++        if (!selfHosted) return false
+         val prefs = context.getSharedPreferences("android_updates", Context.MODE_PRIVATE)
+         val previous = prefs.getLong("last_check", 0)
+         val now = System.currentTimeMillis()
+@@ -76,6 +83,7 @@ internal object AndroidUpdates {
+     }
+ 
+     suspend fun inspect(): Update? = withContext(Dispatchers.IO) {
++        if (!selfHosted) return@withContext null
+         var firstFailure: Exception? = null
+         val updates = candidates().mapNotNull { entry ->
+             try {
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 1283094..110415e 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -1,3 +1,5 @@
+ <resources>
+     <string name="app_name">CarWithin</string>
++    <!-- 与官方包共存时的桌面名称 -->
++    <string name="app_name_variant">CarWithin 小米版</string>
+ </resources>
+\ No newline at end of file
+diff --git a/android/tools/bump-version.ps1 b/android/tools/bump-version.ps1
+new file mode 100644
+index 0000000..88df370
+--- /dev/null
++++ b/android/tools/bump-version.ps1
+@@ -0,0 +1,50 @@
++# Bump the local build number of the CarWithin variant.
++#
++# Rule (agreed 2026-12-02): every build adds one more component to the version name.
++#   versionName = <upstream base, three segments>.<versionCode>
++#   e.g. 1.0.7 -> 1.0.7.9 -> 1.0.7.10
++# The fourth component always equals versionCode, so "1.0.7.9" installs as code 9 and the
++# About page alone tells you which build is on the phone.
++#
++# Usage:
++#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1
++#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1 -VersionCode 12
++#
++# Only edits android/app/build.gradle.kts; build afterwards with .toolchain\build.cmd.
++
++[CmdletBinding()]
++param(
++    [int]$VersionCode
++)
++
++$ErrorActionPreference = 'Stop'
++$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
++$gradle = Join-Path $root 'android\app\build.gradle.kts'
++if (-not (Test-Path $gradle)) { throw "not found: $gradle" }
++
++$text = Get-Content -Raw -Encoding UTF8 $gradle
++
++$codeMatch = [regex]::Match($text, '(?m)^\s*versionCode\s*=\s*(\d+)')
++$nameMatch = [regex]::Match($text, '(?m)^\s*versionName\s*=\s*"([^"]+)"')
++if (-not $codeMatch.Success -or -not $nameMatch.Success) { throw 'versionCode/versionName not found in build.gradle.kts' }
++
++$currentCode = [int]$codeMatch.Groups[1].Value
++$currentName = $nameMatch.Groups[1].Value
++$nextCode = if ($PSBoundParameters.ContainsKey('VersionCode')) { $VersionCode } else { $currentCode + 1 }
++
++# Keep only the upstream base (three segments) and rebuild the fourth from versionCode.
++$parts = $currentName.Split('.')
++$base = ($parts[0..2] -join '.')
++$nextName = "$base.$nextCode"
++
++$text = [regex]::Replace($text, '(?m)^(\s*)versionCode\s*=\s*\d+', { param($m) "$($m.Groups[1].Value)versionCode = $nextCode" })
++$text = [regex]::Replace($text, '(?m)^(\s*)versionName\s*=\s*"[^"]+"', { param($m) "$($m.Groups[1].Value)versionName = `"$nextName`"" })
++[System.IO.File]::WriteAllText($gradle, $text, (New-Object System.Text.UTF8Encoding($false)))
++
++Write-Host "versionCode $currentCode -> $nextCode"
++Write-Host "versionName $currentName -> $nextName"
++Write-Host ''
++Write-Host 'Next steps:'
++Write-Host '  .toolchain\build.cmd'
++Write-Host '  copy app-debug.apk to .toolchain\out'
++Write-Host '  powershell -NoProfile -ExecutionPolicy Bypass -File archive\scripts\refresh-archive.ps1'
+diff --git a/android/tools/release.ps1 b/android/tools/release.ps1
+new file mode 100644
+index 0000000..a083248
+--- /dev/null
++++ b/android/tools/release.ps1
+@@ -0,0 +1,93 @@
++﻿# One release cycle for this fork: bump version -> (build) -> package -> refresh archive,
++# then print the archive/documentation snippets that still need a human sentence.
++#
++# The build is intentionally NOT run from here. Nesting a cmd/gradle invocation inside a
++# PowerShell script whose stdout is redirected is unreliable on Windows: the Gradle daemon
++# inherits the pipe and the caller waits for EOF long after the build finished. Run it first:
++#
++#   .toolchain\build.cmd                     (or: cmd /c ".toolchain\build.cmd > log 2>&1")
++#
++# then:
++#
++#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话"
++#   powershell ... -SkipBump                 # reuse the current version (after a failed build)
++#
++# What it does
++#   1. android/tools/bump-version.ps1          versionCode +1, versionName <base>.<code>
++#   2. copy the built APK to .toolchain/out    CarWithin-<versionName>-xiaomi-honda.apk
++#   3. archive/scripts/refresh-archive.ps1     patches + MANIFEST + bundle
++#
++# What it prints for you to paste (wording matters, so it is not auto-written)
++#   - CHANGELOG bullet, ARTIFACTS block, REFS release row
++#
++# NOTE: this file is UTF-8 **with BOM** on purpose - Windows PowerShell 5.1 reads BOM-less
++# files as GBK and mangles the Chinese table headers below.
++
++[CmdletBinding()]
++param(
++    [string]$Note = '',
++    [switch]$SkipBump
++)
++
++$ErrorActionPreference = 'Stop'
++$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
++Set-Location $root
++
++function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
++
++if (-not $SkipBump) {
++    Step 'Version'
++    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'android\tools\bump-version.ps1') | Out-Host
++}
++
++$gradle = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'android\app\build.gradle.kts')
++$versionName = [regex]::Match($gradle, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
++$versionCode = [regex]::Match($gradle, 'versionCode\s*=\s*(\d+)').Groups[1].Value
++$apkName = "CarWithin-$versionName-xiaomi-honda.apk"
++Write-Host "   target: $versionName ($versionCode) -> $apkName"
++
++Step 'Package'
++$src = Join-Path $root 'android\app\build\outputs\apk\debug\app-debug.apk'
++if (-not (Test-Path $src)) { throw "APK not found: $src - run .toolchain\build.cmd first" }
++$built = (Get-Item $src).LastWriteTime
++if ($built -lt (Get-Date).AddMinutes(-30)) {
++    Write-Host "   WARNING: APK is from $built - build again if the sources changed" -ForegroundColor Yellow
++}
++$outDir = Join-Path $root '.toolchain\out'
++New-Item -ItemType Directory -Force $outDir | Out-Null
++Remove-Item (Join-Path $outDir '*.apk') -Force -ErrorAction SilentlyContinue
++$dest = Join-Path $outDir $apkName
++Copy-Item $src $dest -Force
++$hash = (Get-FileHash $dest -Algorithm SHA256).Hash
++$size = [math]::Round((Get-Item $dest).Length / 1MB, 2)
++Write-Host "   $dest"
++Write-Host "   $size MB  sha256=$hash"
++
++Step 'Archive'
++& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'archive\scripts\refresh-archive.ps1') | Out-Host
++$patchCount = (Get-ChildItem (Join-Path $root 'archive\patches\on-1.0.10') -Filter *.patch | Measure-Object).Count
++Write-Host "   patches: $patchCount   manifest + bundle refreshed"
++
++$head = (git rev-parse --short HEAD).Trim()
++$today = Get-Date -Format 'yyyy-MM-dd'
++if ([string]::IsNullOrWhiteSpace($Note)) { $Note = '<一句话说明本版改了什么>' }
++
++Step 'Paste into the docs'
++Write-Host ''
++Write-Host '--- CHANGELOG.md (append under xiaomi/android-1.0.7) ---'
++Write-Host "- **$Note**：<细节>。``versionName $versionName / versionCode $versionCode``。"
++Write-Host ''
++Write-Host '--- ARTIFACTS.md (current artefact table) ---'
++Write-Host "| 文件 | ``$apkName`` |"
++Write-Host "| 大小 | $size MB |"
++Write-Host "| SHA-256 | ``$hash`` |"
++Write-Host "| versionName / versionCode | $versionName / $versionCode |"
++Write-Host "| 构建日期 | $today |"
++Write-Host "| 源码 | 分支 ``xiaomi/android-1.0.7``，提交 ``$head`` |"
++Write-Host ''
++Write-Host '--- REFS.md (release table row) ---'
++Write-Host "| ``$versionName`` | $versionCode | ``$head`` | $Note |"
++Write-Host ''
++Write-Host '--- then ---'
++Write-Host 'git add -A android/ archive/'
++Write-Host "git commit -m `"$Note；版本 $versionName`""
+-- 
+2.55.0.windows.2
+

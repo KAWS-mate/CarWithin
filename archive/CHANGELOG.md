@@ -122,3 +122,19 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
 
 ### `xiaomi/android-1.0.0` · 2026-12-02
 - 同一套适配的第一版（versionName 1.0.1）。被 `xiaomi/android-1.0.7` 取代，保留作对照与回退。
+### `xiaomi/android-1.0.10` · 2026-12-07（当前工作分支）
+
+基线从 `android-v1.0.7` 前移到 **`android-v1.0.10`**（上游 108 个提交：BMS 多品牌、电池卡片与骑行记录、
+局域网浏览器、CarLife 20/30/60 FPS、十余个新仪表档、应用内更新安装）。上游这一版已自带
+`LocalCarLifeHost`（仅拉起界面）与三款本田（NS150LA / NS150GX / NS125LA），因此本分支只保留仍有价值的三项：
+
+- **小米 CarWith 协议适配**：`LocalCarLifeHost` 增加协议特征（4.1 / 延后开通道 / 官方设备信息），
+  `CarLifeLink` 按宿主分支；已在 CarWith 4.0.23 + HyperOS 实机验证七通道、4.1 匹配、加密、1024×608、首帧。
+- **五羊本田 NWG150**：新增型号档（1024×608@30/4Mbps），设备名同时接受 `NWG150-xxxxxx` 与
+  `DIRECT-go-NWG150-xxxxxx`；实机全屏出画。
+- **本地私有配置**：独立包名 `com.xmz28.carwithin.xiaomi`、桌面名「CarWithin 小米版」、
+  `versionCode 17` / `versionName 1.0.10.17`、`AndroidUpdates.selfHosted` 屏蔽官方更新检查。
+
+前两项已作为两个独立 PR 提交上游（`feature/carwith-protocol`、`feature/honda-nwg150`）。
+
+`versionName 1.0.10.17 / versionCode 17`，83 项单元测试通过。

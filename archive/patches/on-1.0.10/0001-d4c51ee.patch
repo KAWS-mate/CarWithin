@@ -1,0 +1,302 @@
+From d4c51ee9ac6287f476912d281ec61e9244f628cb Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Mon, 7 Dec 2026 11:31:26 +0800
+Subject: [PATCH 1/3] =?UTF-8?q?=E5=B0=8F=E7=B1=B3=20CarWith=20=E7=9A=84=20?=
+ =?UTF-8?q?CarLife=204.1=20=E5=8D=8F=E5=95=86=E4=B8=8E=E5=BB=B6=E5=90=8E?=
+ =?UTF-8?q?=E5=BC=80=E9=80=9A=E9=81=93?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+问题：CarWith 在收到 HU 版本协商之前不监听 VIDEO..DATA 等端口。现有实现先把七个
+端口全部连上、再在 120ms 后发 4.0 版本协商，在 CarWith 上必然卡到连接超时；即使连上，
+CarWith 在 0x10 里要求 1024×608，而 0x18052 未声明 DISABLE_RESOLUTION_OPTION 时画布会被
+改回 1024×576。
+
+改动：
+- LocalCarLifeHost 增加协议特征：protocolMinor / defersChannels / officialDeviceInfo，
+  XIAOMI = 4.1 + 延后开通道 + 官方设备信息字段；其余宿主保持原 4.0 / 先开通道行为
+- CarLifeLink 增加 configureHost()；延后模式下先连 CMD、发版本、启动 CMD 读线程，再逐个
+  打开其余通道（带重试到 deadline），版本协商只发一次
+- officialDeviceInfo 宿主使用官方 CarlifeDeviceInfo 字段号发送 0x18003
+- officialDeviceInfo 宿主在 0x18052 追加 DISABLE_RESOLUTION_OPTION=1
+
+验证：小米 CarWith 4.0.23-20261016（HyperOS）实机，七通道、4.1 匹配、身份、AES、
+画布 1024×608、首帧均通过；OPPO 路径未改动。单测 81 项通过。
+---
+ .../com/example/carwithin/LocalCarLifeHost.kt |  15 +-
+ .../example/carwithin/ProjectionService.kt    |   6 +-
+ .../carwithin/vendor/carlife/CarLifeLink.java | 146 +++++++++++++++---
+ .../example/carwithin/LocalCarLifeHostTest.kt |  12 ++
+ 4 files changed, 157 insertions(+), 22 deletions(-)
+
+diff --git a/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt b/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt
+index c3d3c1f..f067269 100644
+--- a/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt
++++ b/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt
+@@ -6,9 +6,20 @@ import android.content.Intent
+ import android.content.pm.PackageManager
+ 
+ // Host entry points adapted from contributions #118 and #92.
+-internal enum class LocalCarLifeHost(val title: String, private val packageName: String) {
++//
++// Besides "where to launch", each host also defines the protocol traits the phone side expects:
++//   protocolMinor      CarLife minor version to announce (OPPO 4.0, Xiaomi 4.1)
++//   defersChannels     true when the host keeps VIDEO..DATA closed until it has seen the HU version
++//   officialDeviceInfo true when 0x18003 must follow CarlifeDeviceInfo field numbers
++internal enum class LocalCarLifeHost(
++    val title: String,
++    private val packageName: String,
++    val protocolMinor: Int = 0,
++    val defersChannels: Boolean = false,
++    val officialDeviceInfo: Boolean = false,
++) {
+     OPPO("OPPO Car+", "com.oplus.ocar"),
+-    XIAOMI("小米 CarWith", "com.miui.carlink"),
++    XIAOMI("小米 CarWith", "com.miui.carlink", protocolMinor = 1, defersChannels = true, officialDeviceInfo = true),
+     VIVO_JOVI("vivo Jovi InCar", "com.vivo.carlauncher"),
+     BAIDU_CARLIFE("百度 CarLife+", "com.baidu.carlife");
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 2396700..035d2dd 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -741,7 +741,11 @@ class ProjectionService : Service() {
+             val audio = if (navigation) navigationAudio else mediaAudio
+             if (pause) audio.pause() else audio.reset()
+         }
+-        val link = CarLifeLink(this, requestedWidth, requestedHeight, fps)
++        val link = CarLifeLink(this, requestedWidth, requestedHeight, fps).apply {
++            // Xiaomi CarWith announces 4.1 and keeps the media channels closed until the version
++            // handshake; OPPO Car+ keeps the verified 4.0 / open-everything-first behaviour.
++            host?.let { configureHost(it.protocolMinor, it.defersChannels, it.officialDeviceInfo) }
++        }
+         private val surfaceDecoder = SurfaceAvcDecoder(main)
+         private var instrumentDecoder: H264Decoder? = null
+         private var instrumentWaitingForKey = false
+diff --git a/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java b/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+index 7e777d4..40d4230 100644
+--- a/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
++++ b/android/app/src/main/java/com/example/carwithin/vendor/carlife/CarLifeLink.java
+@@ -169,6 +169,12 @@ public final class CarLifeLink {
+     private volatile boolean touchThreadStarted;
+     private volatile String lastStep = "刚连上";
+     private int cmdLogCount;
++    /** Protocol traits of the phone-side host; the defaults keep the OPPO-verified 4.0 behaviour. */
++    private int protocolMinor;
++    private boolean deferredChannels;
++    private boolean officialDeviceInfo;
++    private volatile boolean cmdLoopStarted;
++    private volatile boolean versionSent;
+     private final AtomicLong videoBytes = new AtomicLong();
+     private final AtomicLong videoFrames = new AtomicLong();
+ 
+@@ -179,6 +185,19 @@ public final class CarLifeLink {
+         this.reqFps = fps;
+     }
+ 
++    /**
++     * Applies the host's protocol traits (see {@code LocalCarLifeHost}).
++     *
++     * <p>Xiaomi CarWith negotiates CarLife 4.1 and keeps VIDEO..DATA closed until it has seen the HU
++     * version, so the version handshake has to run while CMD is the only open channel. OPPO Car+
++     * opens all seven ports up front and negotiates 4.0.
++     */
++    public void configureHost(int protocolMinor, boolean deferredChannels, boolean officialDeviceInfo) {
++        this.protocolMinor = protocolMinor;
++        this.deferredChannels = deferredChannels;
++        this.officialDeviceInfo = officialDeviceInfo;
++    }
++
+     public int getCanvasWidth() {
+         return canvasWidth;
+     }
+@@ -246,13 +265,24 @@ public final class CarLifeLink {
+             attempt++;
+             try {
+                 closeSockets();
++                cmdLoopStarted = false;
++                versionSent = false;
+                 Socket cmd = open(loopback, Channel.CMD, deadline, 500);
+                 install(Channel.CMD, cmd);
+-                for (Channel ch : Channel.values()) {
+-                    if (ch == Channel.CMD) {
+-                        continue;
++                if (deferredChannels) {
++                    // CarWith keeps the media channels closed until it receives the HU version, so the
++                    // negotiation has to happen before opening them (otherwise this deadlocks until
++                    // the connect deadline).
++                    sendVersion();
++                    startCmdLoop();
++                    openRemaining(loopback, deadline);
++                } else {
++                    for (Channel ch : Channel.values()) {
++                        if (ch == Channel.CMD) {
++                            continue;
++                        }
++                        install(ch, open(loopback, ch, deadline, 800));
+                     }
+-                    install(ch, open(loopback, ch, deadline, 800));
+                 }
+                 state("七个通道全部连通");
+                 d("七个通道全部连通（第 " + attempt + " 次尝试）");
+@@ -313,20 +343,66 @@ public final class CarLifeLink {
+     }
+ 
+     private void startThreads() {
+-        daemon("carlife-cmd", () -> readLoop(Channel.CMD));
++        startCmdLoop();
+         daemon("carlife-video", () -> readLoop(Channel.VIDEO));
+         for (Channel ch : new Channel[]{Channel.MEDIA, Channel.TTS, Channel.VR, Channel.DATA}) {
+             daemon("carlife-" + ch.name().toLowerCase(), () -> readLoop(ch));
+         }
+-        // 车机先发版本协商
+-        daemon("carlife-hello", () -> {
+-            sleep(120);
+-            try {
+-                sendCmd(MSG_VERSION, new Proto.Writer().int32(1, 4).int32(2, 0).toByteArray());
+-            } catch (IOException e) {
+-                d("发送版本协商失败：" + e);
++        // 车机先发版本协商（延后开通道的路径已经提前发过，不能重发：重复协商会被对端当成异常）
++        if (!versionSent) {
++            daemon("carlife-hello", () -> {
++                sleep(120);
++                try {
++                    sendVersion();
++                } catch (IOException e) {
++                    d("发送版本协商失败：" + e);
++                }
++            });
++        }
++    }
++
++    private void startCmdLoop() {
++        if (cmdLoopStarted) {
++            return;
++        }
++        cmdLoopStarted = true;
++        daemon("carlife-cmd", () -> readLoop(Channel.CMD));
++    }
++
++    /** Head-unit version negotiation, sent at most once per connection attempt. */
++    private void sendVersion() throws IOException {
++        if (versionSent) {
++            return;
++        }
++        versionSent = true;
++        sendCmd(MSG_VERSION, new Proto.Writer().int32(1, 4).int32(2, protocolMinor).toByteArray());
++    }
++
++    /** Opens VIDEO..DATA, waiting for a host that only exposes them after the version handshake. */
++    private void openRemaining(InetAddress addr, long deadline) throws IOException {
++        for (Channel ch : Channel.values()) {
++            if (ch == Channel.CMD) {
++                continue;
+             }
+-        });
++            boolean announced = false;
++            while (true) {
++                if (!running || closed) {
++                    throw new IOException("会话已停止");
++                }
++                try {
++                    install(ch, open(addr, ch, deadline, 800));
++                    break;
++                } catch (SocketTimeoutException e) {
++                    throw e;
++                } catch (ConnectException e) {
++                    if (!announced) {
++                        announced = true;
++                        state("等待手机开放 " + ch + " 通道");
++                    }
++                    sleep(300);
++                }
++            }
++        }
+     }
+ 
+     static String nameOf(int id) {
+@@ -620,21 +696,53 @@ public final class CarLifeLink {
+     private void askContentEncryption() {
+         try {
+             Proto.Writer feature = new Proto.Writer().str(1, "CONTENT_ENCRYPTION").int32(2, 1);
+-            Proto.Writer body = new Proto.Writer().int32(1, 1).message(2, feature.toByteArray());
++            // CarWith keeps its own resolution policy unless it is told to disable it; without this the
++            // canvas asked for in 0x18007 can come back with a different height (1024×608 → 1024×576).
++            Proto.Writer resolution = officialDeviceInfo
++                    ? new Proto.Writer().str(1, "DISABLE_RESOLUTION_OPTION").int32(2, 1)
++                    : null;
++            Proto.Writer body = new Proto.Writer().int32(1, resolution == null ? 1 : 2)
++                    .message(2, feature.toByteArray());
++            if (resolution != null) {
++                body.message(2, resolution.toByteArray());
++            }
+             sendCmd(MSG_FEATURES, body.toByteArray());
+-            state("已声明内容加密能力");
++            state(resolution == null ? "已声明内容加密能力" : "已声明内容加密与固定分辨率能力");
+         } catch (IOException e) {
+             d("发送能力声明失败：" + e);
+         }
+     }
+ 
++    /**
++     * HU 设备信息（0x18003）。旧格式字段含义与官方 CarlifeDeviceInfo 不一致，但 OPPO Car+ 不校验；
++     * CarWith 会读官方字段号，因此仅在 officialDeviceInfo 的宿主上发送官方布局。
++     */
+     private byte[] receiverInfo() {
++        if (!officialDeviceInfo) {
++            return new Proto.Writer()
++                    .str(1, "Android")
++                    .str(2, android.os.Build.MANUFACTURER)
++                    .str(3, android.os.Build.MODEL)
++                    .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
++                    .str(5, "CarLocal")
++                    .toByteArray();
++        }
+         return new Proto.Writer()
+                 .str(1, "Android")
+-                .str(2, android.os.Build.MANUFACTURER)
+-                .str(3, android.os.Build.MODEL)
+-                .str(4, String.valueOf(android.os.Build.VERSION.SDK_INT))
+-                .str(5, "CarLocal")
++                .str(2, android.os.Build.BOARD)
++                .str(3, android.os.Build.BOOTLOADER)
++                .str(4, android.os.Build.BRAND)
++                .str(5, android.os.Build.CPU_ABI)
++                .str(6, android.os.Build.CPU_ABI2)
++                .str(7, android.os.Build.DEVICE)
++                .str(8, android.os.Build.DISPLAY)
++                .str(9, android.os.Build.FINGERPRINT)
++                .str(10, android.os.Build.HARDWARE)
++                .str(11, android.os.Build.HOST)
++                .str(12, "carlocal")
++                .str(13, android.os.Build.MANUFACTURER)
++                .str(14, android.os.Build.MODEL)
++                .str(15, android.os.Build.PRODUCT)
+                 .toByteArray();
+     }
+ 
+diff --git a/android/app/src/test/java/com/example/carwithin/LocalCarLifeHostTest.kt b/android/app/src/test/java/com/example/carwithin/LocalCarLifeHostTest.kt
+index 32faa0e..5dacdc4 100644
+--- a/android/app/src/test/java/com/example/carwithin/LocalCarLifeHostTest.kt
++++ b/android/app/src/test/java/com/example/carwithin/LocalCarLifeHostTest.kt
+@@ -22,4 +22,16 @@ class LocalCarLifeHostTest {
+         assertEquals(LocalCarLifeHost.VIVO_JOVI, LocalCarLifeHost.resolve(null, withVivo))
+         assertNull(LocalCarLifeHost.resolve(null, emptyList()))
+     }
++
++    @Test
++    fun protocolTraitsFollowTheVerifiedHostBehaviour() {
++        // OPPO Car+ is the verified baseline: CarLife 4.0, all channels opened before the handshake.
++        assertEquals(0, LocalCarLifeHost.OPPO.protocolMinor)
++        assertEquals(false, LocalCarLifeHost.OPPO.defersChannels)
++        assertEquals(false, LocalCarLifeHost.OPPO.officialDeviceInfo)
++        // Xiaomi CarWith only opens VIDEO..DATA after the HU version and negotiates 4.1.
++        assertEquals(1, LocalCarLifeHost.XIAOMI.protocolMinor)
++        assertEquals(true, LocalCarLifeHost.XIAOMI.defersChannels)
++        assertEquals(true, LocalCarLifeHost.XIAOMI.officialDeviceInfo)
++    }
+ }
+-- 
+2.55.0.windows.2
+

@@ -18,7 +18,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Base = 'android-v1.0.7'
+    [string]$Base = 'android-v1.0.10'
 )
 
 $ErrorActionPreference = 'Continue'
