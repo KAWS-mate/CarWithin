@@ -1,0 +1,65 @@
+From 234740c62134daf1d8d25b3501bcfc0afe0772ef Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Mon, 7 Dec 2026 14:24:21 +0800
+Subject: [PATCH 5/5] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=20CarWith=20=E6=8B=89?=
+ =?UTF-8?q?=E4=B8=8D=E8=B5=B7=E6=9D=A5=EF=BC=9A=E4=BC=98=E5=85=88=E6=8B=89?=
+ =?UTF-8?q?=E8=B5=B7=20CarlifeAdbActivity?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+上游 1.0.10 用 miui.intent.action.UCAR_CONNECT_SETTINGS 或桌面图标启动 CarWith，真机上
+只会进桌面/蓝牙配对页，导致本 App 卡在「等待手机端监听」直到 45s 超时。
+
+改启动顺序：
+1. com.miui.carlink/com.miui.carlink.castfwk.usb.CarlifeAdbActivity（真机验证，直达百度 CarLife 无线连接）
+2. miui.intent.action.UCAR_CONNECT_SETTINGS
+3. com.carwith.launcher 的设置页
+4. 桌面图标
+
+版本 1.0.10.19 / versionCode 19
+---
+ android/app/build.gradle.kts                          |  4 ++--
+ .../java/com/example/carwithin/LocalCarLifeHost.kt    | 11 +++++++++--
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index d814a41..1aed566 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -13,8 +13,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = 18
+-        versionName = "1.0.10.18"
++        versionCode = 19
++        versionName = "1.0.10.19"
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+diff --git a/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt b/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt
+index f067269..64351d1 100644
+--- a/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt
++++ b/android/app/src/main/java/com/example/carwithin/LocalCarLifeHost.kt
+@@ -36,8 +36,15 @@ internal enum class LocalCarLifeHost(
+                 else log("请手动打开 OPPO Car+ 的 CarLife 连接界面")
+             }
+             XIAOMI -> {
+-                if (action("miui.intent.action.UCAR_CONNECT_SETTINGS") || menu()) {
+-                    log("已打开小米 CarWith，请连接蓝牙设备并进入百度 CarLife 无线连接")
++                // Verified on HyperOS (CarWith 4.0.23): the wireless CarLife UI is exported as
++                // CarlifeAdbActivity. UCAR_CONNECT_SETTINGS only opens the Bluetooth pairing sheet on
++                // older builds and is not exported at all on newer ones, so it is the fallback.
++                val opened = component("com.miui.carlink.castfwk.usb.CarlifeAdbActivity") ||
++                    action("miui.intent.action.UCAR_CONNECT_SETTINGS") ||
++                    component("com.carwith.launcher.settings.phone.UCarScreenSettingsActivity") ||
++                    menu()
++                if (opened) {
++                    log("已打开小米 CarWith，请进入百度 CarLife 无线连接")
+                 } else log("请手动打开小米 CarWith 的百度 CarLife 无线连接")
+             }
+             VIVO_JOVI -> {
+-- 
+2.55.0.windows.2
+

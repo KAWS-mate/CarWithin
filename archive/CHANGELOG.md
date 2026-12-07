@@ -142,3 +142,8 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   想更省电选 20）。1.0.10 原本没有任何唤醒锁，现按「只在往仪表推流时持有」补回：预览 CarLife 或只开着
   CarLife 不发仪表时，不再保持 CPU/Wi-Fi 唤醒，停止推流即释放（日志会写「已释放 CPU 与 Wi-Fi 唤醒」）。
   `versionName 1.0.10.18 / versionCode 18`。
+- **修复 CarWith 拉不起来（1.0.10.19）**：上游 1.0.10 用 `miui.intent.action.UCAR_CONNECT_SETTINGS`
+  或桌面图标拉起 CarWith，真机上只会停在桌面或蓝牙配对页，进而卡在「等待手机端监听」直到超时。
+  改为优先拉起 `com.miui.carlink.castfwk.usb.CarlifeAdbActivity`（真机验证可进「百度 CarLife 无线连接」），
+  再依次回退到 action、`com.carwith.launcher` 设置页与桌面图标。
+  `versionName 1.0.10.19 / versionCode 19`。
