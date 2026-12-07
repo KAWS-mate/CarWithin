@@ -1,0 +1,215 @@
+From 816398ada6a636b13c11c98426799b8ca178ae1e Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 14:53:56 +0800
+Subject: [PATCH 09/15] =?UTF-8?q?=E6=9C=AC=E7=94=B0=E6=94=B9=E7=94=A8?=
+ =?UTF-8?q?=E5=87=AD=E6=8D=AE=E5=8A=A0=E5=85=A5=20P2P=EF=BC=9ASSID+?=
+ =?UTF-8?q?=E5=AF=86=E7=A0=81=EF=BC=8C=E5=A4=B1=E8=B4=A5=E5=9B=9E=E9=80=80?=
+ =?UTF-8?q?=20WPS=EF=BC=9B=E6=96=B0=E5=A2=9E=E4=BB=AA=E8=A1=A8=E7=83=AD?=
+ =?UTF-8?q?=E7=82=B9=E8=AE=BE=E7=BD=AE=EF=BC=9B=E7=89=88=E6=9C=AC=201.0.7.?=
+ =?UTF-8?q?11?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 +-
+ .../com/example/carwithin/MainActivity.kt     | 31 ++++++++++++
+ .../com/example/carwithin/P2pController.java  | 49 +++++++++++++++++--
+ .../example/carwithin/ProjectionService.kt    | 33 +++++++++++--
+ 4 files changed, 107 insertions(+), 10 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 39866c1..f157a9a 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 10
+-        versionName = "1.0.7.10"
++        versionCode = 11
++        versionName = "1.0.7.11"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/MainActivity.kt b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+index 382df9b..3fda326 100644
+--- a/android/app/src/main/java/com/example/carwithin/MainActivity.kt
++++ b/android/app/src/main/java/com/example/carwithin/MainActivity.kt
+@@ -95,6 +95,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Switch
+ import androidx.compose.material3.TextButton
+@@ -656,10 +657,40 @@ class MainActivity : ComponentActivity() {
+     @Composable
+     private fun Output(service: ProjectionService, state: ProjectionState) {
+         var editingArea by remember(state.model) { mutableStateOf(false) }
++        var editingHotspot by remember(state.model) { mutableStateOf(false) }
++        if (editingHotspot) {
++            var ssid by remember { mutableStateOf(service.hotspotSsidSetting()) }
++            var pass by remember { mutableStateOf(service.hotspotPasswordSetting()) }
++            AlertDialog(
++                onDismissRequest = { editingHotspot = false },
++                title = { Text("仪表热点") },
++                text = {
++                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                        Text("部分仪表的「手机互联」页只显示二维码，密码就写在二维码里。两项留空表示自动使用 DIRECT-go-<设备名> 与默认密码 12345678。",
++                            style = MaterialTheme.typography.bodySmall)
++                        OutlinedTextField(value = ssid, onValueChange = { ssid = it },
++                            label = { Text("热点名称（留空自动）") }, singleLine = true)
++                        OutlinedTextField(value = pass, onValueChange = { pass = it },
++                            label = { Text("密码 8–63 位（留空用默认）") }, singleLine = true)
++                    }
++                },
++                confirmButton = {
++                    TextButton(onClick = { service.setHotspot(ssid, pass); editingHotspot = false }) { Text("保存") }
++                },
++                dismissButton = { TextButton(onClick = { editingHotspot = false }) { Text("取消") } },
++            )
++        }
+         Group("输出设置") {
+             ModelSelector(service, state)
+             Rule()
+             Setting(Icons.Outlined.Build, Gray, "显示区域", enabled = !state.outputRunning) { editingArea = true }
++            if (state.model == InstrumentModel.HONDA_NWG150) {
++                Rule()
++                Setting(Icons.Outlined.Build, Blue, "仪表热点",
++                    if (service.hotspotPasswordSetting().isBlank()) "密码默认" else "密码已设置") {
++                    editingHotspot = true
++                }
++            }
+             Rule()
+             Setting(Icons.Outlined.CheckCircle, Blue, state.connection)
+             if (!state.connected && !state.connecting) {
+diff --git a/android/app/src/main/java/com/example/carwithin/P2pController.java b/android/app/src/main/java/com/example/carwithin/P2pController.java
+index a8df0d0..0ff0d6d 100644
+--- a/android/app/src/main/java/com/example/carwithin/P2pController.java
++++ b/android/app/src/main/java/com/example/carwithin/P2pController.java
+@@ -32,6 +32,8 @@ public final class P2pController {
+     private boolean closed, connecting, awaitingGroup;
+     /** Last peer list we pushed to the log, so discovery does not spam one line per refresh. */
+     private String lastPeerSummary = "";
++    /** Optional WPA2 credentials for joining a dash group without WPS negotiation. */
++    private String joinSsid, joinPass;
+     private final BroadcastReceiver receiver=new BroadcastReceiver() {
+         @Override public void onReceive(Context c, Intent i) {
+             String a=i.getAction();
+@@ -99,8 +101,21 @@ public final class P2pController {
+     }
+ 
+     public void connect(Target wanted, boolean automatic) {
++        connect(wanted, automatic, null, null);
++    }
++
++    /**
++     * @param joinSsid   when set together with a passphrase, join the group with known credentials
++     *                   instead of running WPS negotiation. Embedded dashboards often expose a
++     *                   WPA2 group with a fixed passphrase (printed in their QR code) and do not
++     *                   accept WPS PBC, which is what makes the plain PBC attempt time out.
++     * @param joinPass   WPA2 passphrase, 8–63 characters.
++     */
++    public void connect(Target wanted, boolean automatic, String joinSsid, String joinPass) {
+         if(!ready() || connecting)return;
+         if(route!=null && route.target().equals(wanted))return;
++        this.joinSsid=joinSsid;
++        this.joinPass=joinPass;
+         int gen=++generation;
+         target=wanted;
+         invalidate();
+@@ -148,11 +163,35 @@ public final class P2pController {
+     }
+ 
+     private void startConnect(int gen, String address) {
+-        WifiP2pConfig config=new WifiP2pConfig();
+-        config.deviceAddress=address;
+-        config.wps.setup=WpsInfo.PBC;
+-        config.groupOwnerIntent=0;
+-        listener.log("P2P 连接请求："+target.name()+" "+address+"，WPS=PBC，groupOwnerIntent=0");
++        WifiP2pConfig config;
++        if(Build.VERSION.SDK_INT>=29 && joinSsid!=null && !joinSsid.isEmpty()
++                && joinPass!=null && joinPass.length()>=8 && joinPass.length()<=63) {
++            // Builder is the public way to set SSID/passphrase (the fields are not public API);
++            // the device address is then assigned on the built object. Fall back to WPS if the
++            // platform refuses this combination.
++            config=null;
++            try {
++                WifiP2pConfig joined=new WifiP2pConfig.Builder()
++                        .setNetworkName(joinSsid)
++                        .setPassphrase(joinPass)
++                        .build();
++                joined.deviceAddress=address;
++                config=joined;
++                listener.log("P2P 加入请求：SSID="+joinSsid+"（凭据方式，跳过 WPS 协商）");
++            } catch(Throwable refused) {
++                config=null;
++                listener.log("P2P 凭据加入不可用（"+refused.getClass().getSimpleName()+"），回退 WPS PBC");
++            }
++        } else {
++            config=null;
++        }
++        if(config==null) {
++            config=new WifiP2pConfig();
++            config.deviceAddress=address;
++            config.wps.setup=WpsInfo.PBC;
++            config.groupOwnerIntent=0;
++            listener.log("P2P 连接请求："+target.name()+" "+address+"，WPS=PBC，groupOwnerIntent=0");
++        }
+         updateStatus("正在连接 "+target.name()+"，请留意系统提示");
+         manager.connect(channel,config,action("连接请求",()->{
+             awaitingGroup=true;
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 8fffb1d..35d78d3 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -176,13 +176,40 @@ class ProjectionService : Service() {
+     internal fun connect(device: WifiP2pDevice) {
+         if (!state.value.model.matches(device.deviceName)) return
+         runCatching { Target(device.deviceName.orEmpty(), device.deviceAddress.orEmpty()) }
+-            .onSuccess {
+-                if (needsVehicleNavigation && vehicleNavigationReady) pendingVehicleTarget = it
+-                p2p.connect(it, false)
++            .onSuccess { target ->
++                if (needsVehicleNavigation && vehicleNavigationReady) pendingVehicleTarget = target
++                // Honda dashes publish a WPA2 group instead of accepting WPS; join with credentials.
++                if (state.value.model == InstrumentModel.HONDA_NWG150) {
++                    p2p.connect(target, false, hotspotSsid(target.name()), hotspotPassword())
++                } else {
++                    p2p.connect(target, false)
++                }
+             }
+             .onFailure { record("设备缺少完整名称或地址") }
+     }
+ 
++    /** Hotspot SSID: user override, else the Honda naming convention DIRECT-go-&lt;device&gt;. */
++    private fun hotspotSsid(deviceName: String): String =
++        settings.getString("hotspot_ssid", null)?.takeIf { it.isNotBlank() }
++            ?: ("DIRECT-go-" + deviceName)
++
++    /** Group passphrase: user override, else the documented Honda default. */
++    private fun hotspotPassword(): String =
++        settings.getString("hotspot_pass", null)?.takeIf { it.length in 8..63 } ?: "12345678"
++
++    /** Saved hotspot override; empty means "derive from the device name / use the default passphrase". */
++    internal fun hotspotSsidSetting(): String = settings.getString("hotspot_ssid", null).orEmpty()
++
++    internal fun hotspotPasswordSetting(): String = settings.getString("hotspot_pass", null).orEmpty()
++
++    internal fun setHotspot(ssid: String?, pass: String?) {
++        settings.edit()
++            .putString("hotspot_ssid", ssid?.trim().orEmpty())
++            .putString("hotspot_pass", pass?.trim().orEmpty())
++            .apply()
++        record("仪表热点：SSID=${ssid?.trim().orEmpty().ifBlank { "自动（DIRECT-go-<设备名>）" }}，密码${if (pass.isNullOrBlank()) "默认" else "已设置"}")
++    }
++
+     internal fun disconnect() = p2p.disconnect()
+ 
+     private fun vehicleTargetKey(): String? = vehicleBle.state.value.saved?.let {
+-- 
+2.55.0.windows.2
+

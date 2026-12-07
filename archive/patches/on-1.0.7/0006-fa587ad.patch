@@ -1,0 +1,76 @@
+From fa587ad25565345436400548122c7e8d42f7d745 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 13:11:26 +0800
+Subject: [PATCH 06/15] =?UTF-8?q?=E6=9C=AC=E7=94=B0=E8=AE=BE=E5=A4=87?=
+ =?UTF-8?q?=E5=90=8D=E6=8C=89=E5=AE=9E=E8=BD=A6=E4=BF=AE=E6=AD=A3=EF=BC=9A?=
+ =?UTF-8?q?NWG150-C885B9=20=E6=97=A0=20DIRECT-go-=20=E5=89=8D=E7=BC=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                    |  4 ++--
+ .../com/example/carwithin/DeviceCatalog.java    | 17 ++++++++++++++---
+ .../java/com/example/carwithin/ProfileTest.java |  3 +++
+ 3 files changed, 19 insertions(+), 5 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 41795de..fe8b0b0 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -15,8 +15,8 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        // versionCode 7: shows every discovered P2P peer and adds a direct Wi-Fi gateway route.
+-        versionCode = 7
++        // versionCode 8: Honda P2P device names drop the "DIRECT-go-" prefix (field: NWG150-C885B9).
++        versionCode = 8
+         versionName = "1.0.7"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+diff --git a/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java b/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
+index 4483459..b140e53 100644
+--- a/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
++++ b/android/app/src/main/java/com/example/carwithin/DeviceCatalog.java
+@@ -12,9 +12,20 @@ public final class DeviceCatalog {
+     public static boolean tailingCandidate(String name) {
+         return name!=null && name.matches("TL-DASH-[A-Fa-f0-9]{6}");
+     }
+-    /** Honda China dashes: DIRECT-go-SDH-xxxxxx (NS150LA), DIRECT-go-NWG150-xxxxxx (NWG150),
+-     *  DIRECT-LA-xxxxxx (NS125LA). Only a hint — the PXC identity reply is the real check. */
++    /**
++     * Honda China dashes. Two different names show up and both must match:
++     * <ul>
++     *   <li>the hotspot SSID: {@code DIRECT-go-SDH-xxxxxx} (NS150LA), {@code DIRECT-go-NWG150-xxxxxx},
++     *       {@code DIRECT-LA-xxxxxx} (NS125LA);</li>
++     *   <li>the Wi-Fi Direct <em>device</em> name, which drops the {@code DIRECT-go-} prefix:
++     *       {@code NWG150-C885B9} — confirmed on an NWG150 in the field.</li>
++     * </ul>
++     * Still only a hint; the PXC identity reply is the real check.
++     */
+     public static boolean hondaCandidate(String name) {
+-        return name!=null && name.matches("DIRECT-(?:go-[A-Za-z0-9]{2,12}-[A-Fa-f0-9]{6}|LA-[A-Za-z0-9]{6})");
++        if(name==null)return false;
++        if(name.matches("DIRECT-go-[A-Za-z0-9]{2,12}-[A-Fa-f0-9]{6}"))return true;
++        if(name.matches("DIRECT-LA-[A-Za-z0-9]{6}"))return true;
++        return name.matches("(?:NWG|NS|SDH|WH|HONDA)[A-Za-z0-9]{0,8}-[A-Fa-f0-9]{6}");
+     }
+ }
+diff --git a/android/app/src/test/java/com/example/carwithin/ProfileTest.java b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+index 1dec8e2..da3fc00 100644
+--- a/android/app/src/test/java/com/example/carwithin/ProfileTest.java
++++ b/android/app/src/test/java/com/example/carwithin/ProfileTest.java
+@@ -67,6 +67,9 @@ public class ProfileTest {
+         assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-NWG150-C885B9"));
+         assertTrue(DeviceCatalog.hondaCandidate("DIRECT-go-SDH-A1B2C3"));
+         assertTrue(DeviceCatalog.hondaCandidate("DIRECT-LA-123456"));
++        // Field observation: the Wi-Fi Direct device name drops the SSID prefix.
++        assertTrue(DeviceCatalog.hondaCandidate("NWG150-C885B9"));
++        assertFalse(DeviceCatalog.hondaCandidate("direct"));
+         assertFalse(DeviceCatalog.hondaCandidate("DIRECT-9c4hTest"));
+         assertFalse(DeviceCatalog.hondaCandidate("ZEEHO-ABC123"));
+     }
+-- 
+2.55.0.windows.2
+
