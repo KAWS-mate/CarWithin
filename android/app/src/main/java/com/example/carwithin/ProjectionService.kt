@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.Executors
 
 internal val carLifeFrameRates = listOf(20, 30, 60)
-private const val DEFAULT_CARLIFE_FPS = 60
+private const val DEFAULT_CARLIFE_FPS = 30
 
 internal enum class CarLifeResolutionMode(val title: String, val note: String) {
     INSTRUMENT_PROPORTIONAL("车机等比高清", "默认·按当前仪表比例放大"),
@@ -773,6 +773,7 @@ class ProjectionService : Service() {
             },
         )
         output = session
+        syncLocks()
         if (!testPattern) source?.enableInstrument(true)
         mutableState.update { it.copy(
             outputRunning = true,
@@ -803,6 +804,7 @@ class ProjectionService : Service() {
     private fun stopOutput(message: String = "投屏已停止") {
         val session = output ?: return
         output = null
+        syncLocks()
         session.stop()
         source?.enableInstrument(browserUsesJpeg)
         mutableState.update { it.copy(outputRunning = false, testPattern = false, output = message) }
@@ -944,6 +946,46 @@ class ProjectionService : Service() {
         }
     }
 
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+
+    /**
+     * Hold the CPU and the Wi-Fi radio only while frames are actually being pushed to an instrument.
+     *
+     * <p>Streaming with the screen off needs these or the encoder and the P2P socket stall; but
+     * previewing CarLife on the phone, or sitting in CarLife without an instrument, must not keep the
+     * device awake — that was the avoidable part of the drain.
+     */
+    private fun holdLocks() {
+        var acquired = false
+        if (wakeLock == null) {
+            wakeLock = getSystemService(android.os.PowerManager::class.java)
+                ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "CarWithin:encode")
+                ?.apply { setReferenceCounted(false); acquire() }
+            acquired = wakeLock != null
+        }
+        if (wifiLock == null) {
+            wifiLock = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+                ?.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CarWithin:wifi")
+                ?.apply { setReferenceCounted(false); acquire() }
+            acquired = acquired || wifiLock != null
+        }
+        if (acquired) record("已保持 CPU 与 Wi-Fi 唤醒（仅投屏期间）")
+    }
+
+    private fun releaseLocks() {
+        val held = wakeLock != null || wifiLock != null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wifiLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        wifiLock = null
+        if (held) record("已释放 CPU 与 Wi-Fi 唤醒")
+    }
+
+    /** Locks follow the instrument output, not the CarLife session. */
+    private fun syncLocks() {
+        if (output != null) holdLocks() else releaseLocks()
+    }
     private fun keepRunning() {
         if (foreground) return
         startService(Intent(this, ProjectionService::class.java))
@@ -970,6 +1012,7 @@ class ProjectionService : Service() {
     }
 
     override fun onDestroy() {
+        releaseLocks()
         main.removeCallbacks(stopBatteryDiscoveryTask)
         thinkerRideScanner.stop()
         easyConnBleScanner.stop()
