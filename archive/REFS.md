@@ -116,3 +116,13 @@ v1.0.6 (1c0a6ef)
 ```
 
 三个上游标签共享一条线性历史；本地两个分支各自从对应上游标签派生，未回推上游。
+## 上游贡献结果（2026-12-08）
+
+| PR | 标题 | 结果 |
+|---|---|---|
+| [#232](https://github.com/xmz28/CarWithin/pull/232) | 小米 CarWith 的 CarLife 4.1 协商与延后开通道 | **已合并**（4 提交，+361/−33），含 CarlifeAdbActivity 启动修复与异常路径回归 |
+| [#231](https://github.com/xmz28/CarWithin/pull/231) | 新增五羊本田 NWG150 7 寸预设与设备名匹配 | 作者整理进 [#239](https://github.com/xmz28/CarWithin/pull/239) 后合并，原 PR 关闭，署名保留 |
+
+合并后上游自行跟进：`c7eee3c fix(android): 重试时重置 CarLife 握手状态`（与 review 意见同源）。
+
+本地分支重建基线：`origin/main 2f17f4f`；补丁目录 `archive/patches/main-2f17f4f/`。
