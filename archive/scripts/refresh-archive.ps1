@@ -61,7 +61,8 @@ Get-ChildItem $dir -Filter *.patch | Sort-Object Name | ForEach-Object {
     $target = '{0:d4}-{1}.patch' -f $index, $short
     Rename-Item $_.FullName $target -Force
     $subject = (git log -1 --format='%s' $sha).Trim()
-    $stat = (git show --stat --format='' $sha | Select-Object -Last 1).Trim()
+    # 规模只统计 android/：补丁本身只含 android/ 下的改动，整提交的 --stat 会把文档也算进去。
+    $stat = (git show --stat --format='' $sha -- android/ | Select-Object -Last 1).Trim()
     $rows += [pscustomobject]@{ Index = $index; Short = $short; Sha = $sha; Subject = $subject; Stat = $stat }
 }
 
