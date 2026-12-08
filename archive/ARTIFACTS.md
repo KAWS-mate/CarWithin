@@ -6,13 +6,13 @@
 
 | 项目 | 值 |
 |---|---|
-| 文件 | `CarWithin-1.0.10.20-xiaomi-honda.apk` |
+| 文件 | `CarWithin-1.0.10.21-xiaomi-honda.apk` |
 | 位置 | `.toolchain/out/`（不入库，见下方「为什么不提交二进制」） |
 | 大小 | 15.24 MB |
-| SHA-256 | `5FAC32B5DCF7A8CC7065E091350C146151DD420534C87316DB255042014F3834` |
+| SHA-256 | `9AB7FEC7FBD74C39001FAD882441689200BD3DFB0DDFF5829ECABE5B4986FB6F` |
 | 包名 | `com.xmz28.carwithin.xiaomi` |
 | 应用名 | CarWithin 小米版 |
-| versionName / versionCode | 1.0.10.20 / 20 |
+| versionName / versionCode | 1.0.10.21 / 21 |
 | 构建类型 | debug（debug 签名，可直接侧载） |
 | 构建日期 | 2026-12-02 |
 | 源码 | 分支 `xiaomi/android-1.0.10`（基线 `android-v1.0.10`），含 CarWith 协议与本田 NWG150 |
