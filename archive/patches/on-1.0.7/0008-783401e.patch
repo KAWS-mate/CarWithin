@@ -1,0 +1,127 @@
+From 783401e77c71eff11226071dffe8f9a3dc5dc6e7 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 14:47:50 +0800
+Subject: [PATCH 08/15] =?UTF-8?q?P2P=20=E7=BB=84=E7=BD=91=E8=AF=8A?=
+ =?UTF-8?q?=E6=96=AD=E5=A2=9E=E5=BC=BA=EF=BC=9A=E8=BF=9E=E6=8E=A5=E5=8F=82?=
+ =?UTF-8?q?=E6=95=B0=E4=B8=8E=E5=8E=9F=E5=9B=A0=E7=A0=81=E3=80=81=E8=AE=BE?=
+ =?UTF-8?q?=E5=A4=87=E7=8A=B6=E6=80=81=E3=80=81=E8=B6=85=E6=97=B6=E5=BC=95?=
+ =?UTF-8?q?=E5=AF=BC=E7=9B=B4=E8=BF=9E=EF=BC=9B=E7=89=88=E6=9C=AC=201.0.7.?=
+ =?UTF-8?q?10?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts                  |  4 +--
+ .../com/example/carwithin/P2pController.java  | 28 +++++++++++++++++--
+ .../example/carwithin/ProjectionService.kt    | 10 +++++--
+ 3 files changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 5c025b9..39866c1 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -17,8 +17,8 @@ android {
+         targetSdk = 36
+         // Local build numbering: every build bumps versionCode and appends it as the fourth
+         // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
+-        versionCode = 9
+-        versionName = "1.0.7.9"
++        versionCode = 10
++        versionName = "1.0.7.10"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/app/src/main/java/com/example/carwithin/P2pController.java b/android/app/src/main/java/com/example/carwithin/P2pController.java
+index 1b73040..a8df0d0 100644
+--- a/android/app/src/main/java/com/example/carwithin/P2pController.java
++++ b/android/app/src/main/java/com/example/carwithin/P2pController.java
+@@ -88,7 +88,7 @@ public final class P2pController {
+             // Log the raw discovery result: the P2P device name is often not the hotspot SSID,
+             // so an empty instrument list has to be distinguished from an empty discovery.
+             String summary="";
+-            for(WifiP2pDevice device:list.getDeviceList()) summary+=device.deviceName+" ["+device.deviceAddress+"] ";
++            for(WifiP2pDevice device:list.getDeviceList()) summary+=device.deviceName+" ["+device.deviceAddress+"/"+statusName(device.status)+"] ";
+             if(!summary.equals(lastPeerSummary)) {
+                 lastPeerSummary=summary;
+                 listener.log(summary.isEmpty()?"P2P 未发现任何设备":("P2P 发现 "+list.getDeviceList().size()+" 台："+summary.trim()));
+@@ -123,7 +123,7 @@ public final class P2pController {
+         });
+         main.postDelayed(()->{
+             if(!current(gen) || !connecting)return;
+-            fail("P2P 连接超时，请检查仪表投屏模式后重试");
++            fail("P2P 组网超时：若仪表只接受热点连接，请先在系统 WiFi 加入仪表热点，返回后再点「直连当前 Wi-Fi 网关」");
+             if(ready())manager.cancelConnect(channel,null);
+         },30000);
+     }
+@@ -152,6 +152,7 @@ public final class P2pController {
+         config.deviceAddress=address;
+         config.wps.setup=WpsInfo.PBC;
+         config.groupOwnerIntent=0;
++        listener.log("P2P 连接请求："+target.name()+" "+address+"，WPS=PBC，groupOwnerIntent=0");
+         updateStatus("正在连接 "+target.name()+"，请留意系统提示");
+         manager.connect(channel,config,action("连接请求",()->{
+             awaitingGroup=true;
+@@ -232,9 +233,30 @@ public final class P2pController {
+     private WifiP2pManager.ActionListener action(String name,Runnable success,int gen) {
+         return new WifiP2pManager.ActionListener() {
+             @Override public void onSuccess(){if(current(gen))success.run();}
+-            @Override public void onFailure(int reason){if(current(gen))fail(name+"失败（"+reason+"），请检查 Wi-Fi 和仪表状态");}
++            @Override public void onFailure(int reason){if(current(gen))fail(name+"失败："+reasonName(reason)+"，请检查 Wi-Fi 和仪表状态");}
+         };
+     }
++    /** Names for the WifiP2pManager reason codes, which are otherwise bare numbers in the log. */
++    private static String reasonName(int reason) {
++        switch(reason) {
++            case WifiP2pManager.ERROR: return "内部错误(0)";
++            case WifiP2pManager.P2P_UNSUPPORTED: return "设备不支持 P2P(1)";
++            case WifiP2pManager.BUSY: return "系统繁忙(2)";
++            case WifiP2pManager.NO_SERVICE_REQUESTS: return "无服务请求(3)";
++            default: return "未知原因("+reason+")";
++        }
++    }
++    /** WifiP2pDevice status, useful when a peer is listed but refuses to negotiate. */
++    private static String statusName(int status) {
++        switch(status) {
++            case WifiP2pDevice.CONNECTED: return "已连接";
++            case WifiP2pDevice.INVITED: return "已邀请";
++            case WifiP2pDevice.FAILED: return "失败";
++            case WifiP2pDevice.AVAILABLE: return "可用";
++            case WifiP2pDevice.UNAVAILABLE: return "不可用";
++            default: return "状态"+status;
++        }
++    }
+     private void invalidate(){verification++;route=null;listener.route(null);}
+     public void disconnect() {
+         fail("已断开 P2P");
+diff --git a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+index 18955af..8fffb1d 100644
+--- a/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
++++ b/android/app/src/main/java/com/example/carwithin/ProjectionService.kt
+@@ -114,7 +114,13 @@ class ProjectionService : Service() {
+         return START_NOT_STICKY
+     }
+ 
+-    internal fun scan() = p2p.scan()
++    internal fun scan() {
++        // If the phone is already on the dash's own hotspot, say so: that path needs no Wi-Fi Direct.
++        directRoute()?.let { said ->
++            record("当前 Wi-Fi 网关 ${said.remote().hostAddress}（${said.iface()}），可直接用「直连当前 Wi-Fi 网关」")
++        }
++        p2p.scan()
++    }
+ 
+     /** IPv4 gateway of the Wi-Fi the phone is currently joined to, or null. */
+     internal fun wifiGateway(): String? = directRoute()?.remote()?.hostAddress
+@@ -156,7 +162,7 @@ class ProjectionService : Service() {
+             it.copy(connected = true, connecting = false,
+                 connection = "直连仪表 " + (next.remote().hostAddress ?: ""))
+         }
+-        record("直连仪表 ${next.remote().hostAddress}（${next.iface()}）")
++        record("直连仪表 ${next.remote().hostAddress}（${next.iface()}，本机 ${next.local().hostAddress}）")
+         if (source != null) startOutput(false)
+         return true
+     }
+-- 
+2.55.0.windows.2
+

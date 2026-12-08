@@ -1,0 +1,95 @@
+From 8c4e51ea36d5cccdcb7f8335283eb2f7d79dfaf4 Mon Sep 17 00:00:00 2001
+From: CarWithin local <local@example.invalid>
+Date: Wed, 2 Dec 2026 14:28:08 +0800
+Subject: [PATCH 07/15] =?UTF-8?q?=E7=89=88=E6=9C=AC=E5=8F=B7=E6=94=B9?=
+ =?UTF-8?q?=E4=B8=BA=E5=9B=9B=E4=BD=8D=E5=88=B6=EF=BC=9AversionName=20?=
+ =?UTF-8?q?=E8=BF=BD=E5=8A=A0=E4=B8=8E=20versionCode=20=E5=90=8C=E5=80=BC?=
+ =?UTF-8?q?=E7=9A=84=E7=AC=AC=E5=9B=9B=E4=BD=8D=EF=BC=881.0.7.9=EF=BC=89?=
+ =?UTF-8?q?=EF=BC=8C=E6=96=B0=E5=A2=9E=20bump-version=20=E8=84=9A=E6=9C=AC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ android/app/build.gradle.kts   |  7 +++--
+ android/tools/bump-version.ps1 | 50 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 54 insertions(+), 3 deletions(-)
+ create mode 100644 android/tools/bump-version.ps1
+
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index fe8b0b0..5c025b9 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -15,9 +15,10 @@ android {
+         applicationId = "com.xmz28.carwithin.xiaomi"
+         minSdk = 26
+         targetSdk = 36
+-        // versionCode 8: Honda P2P device names drop the "DIRECT-go-" prefix (field: NWG150-C885B9).
+-        versionCode = 8
+-        versionName = "1.0.7"
++        // Local build numbering: every build bumps versionCode and appends it as the fourth
++        // versionName segment (1.0.7 -> 1.0.7.9 -> 1.0.7.10). Use android\tools\bump-version.ps1.
++        versionCode = 9
++        versionName = "1.0.7.9"
+ 
+         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
+ 
+diff --git a/android/tools/bump-version.ps1 b/android/tools/bump-version.ps1
+new file mode 100644
+index 0000000..88df370
+--- /dev/null
++++ b/android/tools/bump-version.ps1
+@@ -0,0 +1,50 @@
++# Bump the local build number of the CarWithin variant.
++#
++# Rule (agreed 2026-12-02): every build adds one more component to the version name.
++#   versionName = <upstream base, three segments>.<versionCode>
++#   e.g. 1.0.7 -> 1.0.7.9 -> 1.0.7.10
++# The fourth component always equals versionCode, so "1.0.7.9" installs as code 9 and the
++# About page alone tells you which build is on the phone.
++#
++# Usage:
++#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1
++#   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1 -VersionCode 12
++#
++# Only edits android/app/build.gradle.kts; build afterwards with .toolchain\build.cmd.
++
++[CmdletBinding()]
++param(
++    [int]$VersionCode
++)
++
++$ErrorActionPreference = 'Stop'
++$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
++$gradle = Join-Path $root 'android\app\build.gradle.kts'
++if (-not (Test-Path $gradle)) { throw "not found: $gradle" }
++
++$text = Get-Content -Raw -Encoding UTF8 $gradle
++
++$codeMatch = [regex]::Match($text, '(?m)^\s*versionCode\s*=\s*(\d+)')
++$nameMatch = [regex]::Match($text, '(?m)^\s*versionName\s*=\s*"([^"]+)"')
++if (-not $codeMatch.Success -or -not $nameMatch.Success) { throw 'versionCode/versionName not found in build.gradle.kts' }
++
++$currentCode = [int]$codeMatch.Groups[1].Value
++$currentName = $nameMatch.Groups[1].Value
++$nextCode = if ($PSBoundParameters.ContainsKey('VersionCode')) { $VersionCode } else { $currentCode + 1 }
++
++# Keep only the upstream base (three segments) and rebuild the fourth from versionCode.
++$parts = $currentName.Split('.')
++$base = ($parts[0..2] -join '.')
++$nextName = "$base.$nextCode"
++
++$text = [regex]::Replace($text, '(?m)^(\s*)versionCode\s*=\s*\d+', { param($m) "$($m.Groups[1].Value)versionCode = $nextCode" })
++$text = [regex]::Replace($text, '(?m)^(\s*)versionName\s*=\s*"[^"]+"', { param($m) "$($m.Groups[1].Value)versionName = `"$nextName`"" })
++[System.IO.File]::WriteAllText($gradle, $text, (New-Object System.Text.UTF8Encoding($false)))
++
++Write-Host "versionCode $currentCode -> $nextCode"
++Write-Host "versionName $currentName -> $nextName"
++Write-Host ''
++Write-Host 'Next steps:'
++Write-Host '  .toolchain\build.cmd'
++Write-Host '  copy app-debug.apk to .toolchain\out'
++Write-Host '  powershell -NoProfile -ExecutionPolicy Bypass -File archive\scripts\refresh-archive.ps1'
+-- 
+2.55.0.windows.2
+
