@@ -126,3 +126,18 @@ v1.0.6 (1c0a6ef)
 合并后上游自行跟进：`c7eee3c fix(android): 重试时重置 CarLife 握手状态`（与 review 意见同源）。
 
 本地分支重建基线：`origin/main 2f17f4f`；补丁目录 `archive/patches/main-2f17f4f/`。
+## 公开镜像（2026-12-08）
+
+全部资料已发布到作者自己的仓库：<https://github.com/KAWS-mate/CarWithin>
+
+| 引用 | 内容 |
+|---|---|
+| `main` | 与上游 `main` 同步（`2f17f4f`） |
+| `xiaomi/android-1.0.10` | 本地版完整源码 + 归档 + 手册（`28630e2`） |
+| `xiaomi/materials-20261208` | 仅归档资料分支（存档用，便于单独取用） |
+| `xiaomi/android-1.0.7` / `xiaomi/android-1.0.0` | 历史版本留档 |
+| `backup/local-1.0.10-20261208` | 重建前备份 |
+| Release `xiaomi-1.0.10.22` | APK 与全历史 bundle 作为附件（二进制不入库） |
+
+> 推送注意：分支含 `.github/workflows` 时，fine-grained PAT 必须开启 **Workflows: Read and write**，
+> 否则 GitHub 拒绝创建/更新引用（连 tag 也会被拒）。
