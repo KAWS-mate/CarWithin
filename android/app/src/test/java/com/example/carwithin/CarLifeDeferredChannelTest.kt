@@ -5,10 +5,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Before
 import org.junit.Test
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
@@ -23,6 +26,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * 1. 后续通道始终不可达 → 以「超时」结束一次，版本协商只发一次，不出现「通道被本端关闭」；
  * 2. CMD 起初不可达、随后就绪 → 重试成功，不误报断开，只有真正连上的那轮协商；
  * 3. 延后开通道期间调用 stop() → 只以「已停止」结束一次，CMD 读线程不再补报断开。
+ *
+ * <p>这五条用例占用真实的 7240/8240/… 端口。若系统把这些端口保留掉（Windows 上 Hyper-V/WinNAT
+ * 会动态保留端口段，见 {@code portsHeldByWindows}），整个类会以「跳过」处理并打印恢复命令。
  */
 class CarLifeDeferredChannelTest {
     private companion object {
@@ -32,16 +38,52 @@ class CarLifeDeferredChannelTest {
         const val MSG_MD_VERSION = 65538
         const val MSG_MD_INFO = 65540
         const val MSG_PHONE_CHALLENGE = 98376
+
+        /**
+         * Windows 上 Hyper-V/HNS/WinNAT 会动态保留若干 TCP 端口段（`netsh interface ipv4 show
+         * excludedportrange protocol=tcp` 可查），可能正好压住 7240／8240。此时 bind 报
+         * 「Address already in use」，但 netstat 看不到任何监听。检测到这种环境就跳过，
+         * 而不是让五条用例红一片——真正的协议回归由 Linux CI 与未占用端口的机器负责。
+         */
+        val portsHeldByWindows: Boolean by lazy {
+            (listOf(CMD_PORT) + LATER_PORTS).any { port ->
+                runCatching {
+                    ServerSocket().apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 1)
+                    }.close()
+                }.isFailure
+            }
+        }
+    }
+
+    @Before
+    fun requireFreePorts() {
+        assumeFalse(
+            "端口 7240/8240 被系统保留，跳过延后通道用例。" +
+                "确认：netsh interface ipv4 show excludedportrange protocol=tcp；" +
+                "恢复：管理员执行 net stop winnat → 重跑 → net start winnat",
+            portsHeldByWindows,
+        )
     }
 
     private val servers = Collections.synchronizedList(mutableListOf<ServerSocket>())
     private val clients = Collections.synchronizedList(mutableListOf<Socket>())
+    private val lateBinders = Collections.synchronizedList(mutableListOf<Thread>())
     private val versions = AtomicInteger()
     private val closes = Collections.synchronizedList(mutableListOf<String>())
     private val states = Collections.synchronizedList(mutableListOf<String>())
 
+    /**
+     * 固定端口是协议决定的（7240/8240/…），而 Windows 上刚关闭的连接会留在 TIME_WAIT，
+     * 直接 `ServerSocket(port)` 会随机 `BindException`。所以先开 SO_REUSEADDR 再 bind：
+     * 同一个 JVM 里连续跑多个用例才不会互相踩端口。
+     */
     private fun listen(port: Int): ServerSocket =
-        ServerSocket(port, 8, InetAddress.getByName("127.0.0.1")).also { servers += it }
+        ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 8)
+        }.also { servers += it }
 
     /** 接受连接并统计 HU 版本协商帧（CMD 短头：2 字节长度 + 2 字节保留 + 4 字节消息号）。 */
     private fun acceptAndCount(server: ServerSocket) {
@@ -95,12 +137,13 @@ class CarLifeDeferredChannelTest {
 
     @Test
     fun retryWhenCommandPortAppearsLaterSucceedsWithoutSpuriousClose() {
-        // 第一次尝试 CMD 都连不上；600ms 后端口全部就绪，重试应当接上。
+        // 第一次尝试 CMD 都连不上；2.5 秒后端口全部就绪，重试应当接上。
+        // 延迟绑定的线程要登记：万一用例提前结束，tearDown 会先等它绑完再关，避免端口泄漏到下一个用例。
         Thread {
             Thread.sleep(2500)
             runCatching { acceptAndCount(listen(CMD_PORT)) }
             LATER_PORTS.forEach { runCatching { listen(it) } }
-        }.also { it.isDaemon = true; it.start() }
+        }.also { it.isDaemon = true; lateBinders += it; it.start() }
 
         val link = link()
         link.connect(8000)
@@ -189,9 +232,11 @@ class CarLifeDeferredChannelTest {
 
     @After
     fun tearDown() {
+        lateBinders.forEach { runCatching { it.join(4000) } }
         clients.forEach { runCatching { it.close() } }
         servers.forEach { runCatching { it.close() } }
         clients.clear()
         servers.clear()
+        lateBinders.clear()
     }
 }
