@@ -18,7 +18,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Base = 'android-v1.0.7'
+    [string]$Base = 'android-v1.0.7',
+    # 补丁目录名；默认由基线推导（android-v1.0.10 -> 1.0.10）。上游 main 作基线时用它取名。
+    [string]$Label = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -44,7 +46,7 @@ $size = [math]::Round((Get-Item archive/history/carwithin-history.bundle).Length
 Info "archive/history/carwithin-history.bundle  $size MB  verified"
 
 Step "Patch series on $Base"
-$version = $Base -replace '^android-v', ''
+$version = if ($Label) { $Label } else { $Base -replace '^android-v', '' }
 $dir = "archive/patches/on-$version"
 if (Test-Path $dir) { Remove-Item "$dir/*.patch" -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force $dir | Out-Null
