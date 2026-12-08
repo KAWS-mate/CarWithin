@@ -7,17 +7,17 @@
 
 | 文档 | 内容 | 什么时候读 |
 |---|---|---|
-| [../HANDOVER.md](../HANDOVER.md) | 交接手册：现状、环境、坑、下一步 | **第一份**，接手当天 |
-| [../DEVELOPMENT.md](../DEVELOPMENT.md) | 开发手册：架构、协议、改动 recipe | 动手改代码前 |
+| [../HANDOVER.md](../HANDOVER.md) | 交接手册：现状、验证矩阵、环境、坑、上机复测清单、下一步 | **第一份**，接手当天 |
+| [../DEVELOPMENT.md](../DEVELOPMENT.md) | 开发手册：架构、协议、宿主层、改动 recipe | 动手改代码前 |
 | [INDEX.md](INDEX.md) | 归档索引与恢复方法 | 需要找回历史版本时 |
-| [REFS.md](REFS.md) | 分支/标签/提交对照 | 需要定位版本时 |
+| [REFS.md](REFS.md) | 分支/标签/提交对照、上游 PR 结果、公开镜像 | 需要定位版本时 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更史 | 想知道某功能哪版来的 |
-| [DECISIONS.md](DECISIONS.md) | 决策记录（ADR-001 ~ ADR-010） | 想改已有设计前，先看为什么这样定 |
-| [ARTIFACTS.md](ARTIFACTS.md) | 构建产物与校验值 | 校验手上的 APK 时 |
+| [DECISIONS.md](DECISIONS.md) | 决策记录（ADR-001 ~ ADR-013） | 想改已有设计前，先看为什么这样定 |
+| [ARTIFACTS.md](ARTIFACTS.md) | 构建产物、SHA-256、工具链版本 | 校验手上的 APK 时 |
 | [patches/README.md](patches/README.md) | 补丁序列说明与重放命令 | 想在新基线上重放本地改动时 |
 | [scripts/refresh-archive.ps1](scripts/refresh-archive.ps1) | 一键刷新 bundle + 补丁 + MANIFEST | 发版前 |
 | [../android/tools/bump-version.ps1](../android/tools/bump-version.ps1) | 版本号递增（versionCode +1，versionName 追加第四位） | 每次出包前 |
-| [../android/tools/release.ps1](../android/tools/release.ps1) | 一条命令跑完发版：升版→构建→打包→刷新归档→打印归档文字 | 每次发版 |
+| [../android/tools/release.ps1](../android/tools/release.ps1) | 升版 → 打包 → 刷新归档 → 打印归档文字（不再自己跑 Gradle） | 每次发版 |
 
 ## 2. 上游文档：iOS 侧（仓库根目录）
 
@@ -61,9 +61,11 @@
 ## 5. 代码内的“活文档”
 
 - 协议细节首选读源码里的注释，它们比文档更新得更及时：
-  - `CarLifeLink.java` 顶部注释：CarLife 七通道与握手要点。
+  - `vendor/carlife/CarLifeLink.java` 顶部注释：CarLife 七通道、握手要点、延后开通道与代际守卫。
+  - `LocalCarLifeHost.kt`：四个宿主的入口与协议 trait。
   - `Kcp.java` 顶部注释：ikcp 移植范围与线上格式。
   - `NinebotProtocol` / `NinebotJpegProtocol`：报文头逐字节说明。
-  - `TailingConnection.java`：台铃／极核 PXC 会话流程。
+  - `TailingConnection.java`：台铃／极核／本田 PXC 会话流程。
   - `NinebotVehicleBle.kt`：BLE 配对、MTU 协商与写入策略。
-- `android/app/src/test/` 下的 56 个单元测试本身就是协议的可执行说明，改动前后都应保持通过。
+- `android/app/src/test/` 下的 **20 个测试类、108 项**本身就是协议的可执行说明，改动前后都应保持通过。
+  其中 `CarLifeDeferredChannelTest` 占用真实端口，Windows 上可能因系统保留端口被跳过（交接手册 §8 #14）。

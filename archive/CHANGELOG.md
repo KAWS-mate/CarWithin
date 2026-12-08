@@ -134,3 +134,15 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
 `fix(android): 重试时重置 CarLife 握手状态`。
 
 `versionName 1.0.10.22 / versionCode 22`，108 项单元测试通过。
+
+### 2026-12-08：文档与测试兜底（不升版本，仍为 1.0.10.22）
+
+- **交接/开发手册重写**到 1.0.10.22 的真实状态：验证状态矩阵区分「构建验证 / 真机验证 / 待验证」，
+  新增上机复测清单（10 步，带预期日志）、音频问题三组对照实验、Windows 保留端口的坑。
+- **归档修正**：补丁说明改为三条基线（`on-1.0.0/`、`on-1.0.7/`、`on-main-2f17f4f/`）；
+  产物表、分支对照表、文档地图同步到 1.0.10.22；决策记录补 ADR-011（回流上游）、
+  ADR-012（30 FPS 与按需持锁）、ADR-013（端口被保留时跳过测试）。
+- **测试兜底**：`CarLifeDeferredChannelTest` 增加端口保留检测（Windows 的 Hyper-V/HNS/WinNAT 会把
+  7240/8240 划进保留段，bind 报 `Address already in use` 但 netstat 无监听），命中时用
+  JUnit `Assume` 跳过并打印恢复命令；同时修掉两处潜在端口泄漏——测试自己设 `SO_REUSEADDR`、
+  延迟绑定线程登记后由 `@After` join。
