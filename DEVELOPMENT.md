@@ -1,6 +1,6 @@
 # 开发手册 · CarWithin Android
 
-> 适用版本：本地分支 `xiaomi/android-1.0.7`（基线 `android-v1.0.7`）
+> 适用版本：本地分支 `xiaomi/android-1.0.10`（基线 `origin/main 2f17f4f`），版本 `1.0.10.22`
 > 配套：[交接手册](HANDOVER.md) · [决策记录](archive/DECISIONS.md) · [文档索引](archive/DOCS-INDEX.md)
 
 **改代码前先读这三段**：
@@ -63,7 +63,7 @@ MainActivity 各页面（HOME / SETTINGS / OUTPUT / DIAGNOSTICS …）
 | `MainActivity.kt` | Compose UI、页面切换、权限申请、触控转发 | 页面：HOME/SETTINGS/OUTPUT/ABOUT/HISTORY/DIAGNOSTICS/FULLSCREEN/COFFEE/THANKS/SUPPORT_INFO |
 | `ProjectionService.kt` | 前台服务，编排 P2P、BLE、CarLife 会话与投屏会话 | `CarLifeSession` 是内部类 |
 | `P2pController.java` | Wi-Fi Direct 发现、连接、身份核验、`Route` 产出 | 全部回调在主线程 |
-| `CarLifeHost.java` | **本项目新增**：识别宿主（OPPO/小米/通用）、入口、协议版本、开通道顺序 | 见第 6 节 |
+| `LocalCarLifeHost.kt` | **本项目新增（已回流上游 #232）**：宿主枚举（OPPO／小米／vivo／百度）、入口、协议小版本、是否延后开通道、是否官方设备信息 | 见第 6 节 |
 | `vendor/carlife/CarLifeLink.java` | CarLife 七通道协议、握手、AES、触控 | 上游代码 + 本项目分支 |
 | `SurfaceAvcDecoder.kt` | H.264 → 预览 Surface | 给 `SurfaceView` 用 |
 | `vendor/media/H264Decoder.java` | H.264 → Bitmap | 给投屏用（软件路径） |
@@ -84,6 +84,11 @@ MainActivity 各页面（HOME / SETTINGS / OUTPUT / DIAGNOSTICS …）
 | `AndroidUpdates.kt` | GitHub Release + `update.json` 更新检查 | 独立包已禁用 |
 | `SupportContent.kt` / `SupporterStore.kt` | 赞赏与支持者页 | v1.0.7 新增 |
 | `TestPattern.java` | 动态测试图 | 无仪表时自检用 |
+| `CarLifeAudio.kt` | CarLife 音频（MEDIA／TTS／VR）本地播放 | `AudioTrack`，不做路由/静音，见 4.8 |
+| `LanPreviewServer.kt` | 局域网浏览器预览页 | 与仪表输出无关 |
+| `EasyConnBleLink.kt` / `EasyConnBleProtocol.kt` | 亿连系仪表的 BLE 辅助通道 | 纯逻辑部分有单测 |
+| `BmsMeterProtocols.kt` / `BmsDlProtocol.kt` / `BmsJbdSession.kt` | 多品牌 BMS 只读接入 | 上游 1.0.9 起 |
+| `InstrumentOutput.kt` | `InstrumentModel` 枚举、预设装配、型号匹配 | 新型号入口 |
 
 ---
 
@@ -159,6 +164,48 @@ MD → HU  VIDEO_FRAME 0x20001（持续）
 | 入口 | `com.miui.carlink` + `...castfwk.usb.CarlifeAdbActivity` | 与本项目完全一致（独立验证） |
 
 > 只对照思路，未引入其代码：carone 是 GPL-3.0，CarWithin 是 AGPL-3.0，直接复制会改变许可义务。
+
+### 4.7 延后开通道与代际守卫（#232 的核心）
+
+**为什么**：CarWith 在收到 HU 版本协商之前**不监听** VIDEO／MEDIA／TTS／VR／TOUCH／DATA。
+原实现先把 7 个端口全连上再发版本，在小米上必然卡到超时（45 秒后失败）。
+
+**怎么开**（`CarLifeLink.connect()`）：
+
+```text
+connect CMD(7240) → sendVersion()（只发一次）→ startCmdLoop() 起 CMD 读线程 → openRemaining()
+                                                                    ├─ VIDEO/TOUCH：必需
+                                                                    └─ MEDIA/TTS/VR/DATA：8 秒内尽力而为
+```
+
+- 每通道独立上限 `CHANNEL_WAIT_MS = 2000`，超时按「可重试」处理，不直接判死整个会话；
+- 版本只发一次：重复协商会被对端当作异常（作者 review 后在上游补了「重试时重置握手状态」）；
+- OPPO 等宿主 `defersChannels=false`，仍走原顺序（先全开再协商），行为零改动。
+
+**代际守卫（generation）**：会话可能因超时/停止而重来，而旧的读线程还活着。
+
+```java
+private volatile int generation;          // 每次尝试一个代际
+abandonAttempt();                         // generation++ 后关旧 socket，不结束会话
+readLoop(Channel ch, Socket socket, int attemptGeneration) {
+    while (running && !closed && attemptGeneration == generation) { … }   // 代际不符即静默退出
+}
+```
+
+没有这道守卫时，旧 CMD 读线程会把**上一次**的 `MD_VERSION`／挑战回包当作当前会话的证据，
+表现为「重试后版本协商走了两遍」「新会话被旧 socket 写脏」。回归测试
+`CarLifeDeferredChannelTest` 有 4 个用例覆盖：协商只发生一次、端口晚开时重试、延后开通道期间停止、
+以及用反射构造「CMD 读线程仍存活时放弃本次尝试」的确定性场景（去掉守卫必挂）。
+
+### 4.8 音频（目前只在本地播放）
+
+- 通道：MEDIA 9240（音乐）、TTS 9241（导航）、VR 9242（语音），body 均为 PCM；
+- `CarLifeAudio.kt` 用 `AudioTrack` 在本机播放（`USAGE_MEDIA` / `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`），
+  **不转发给仪表**；
+- 全代码**没有任何静音或音频路由调用**；只有 `model == BROWSER` 且开启 `browserSound` 时才改走浏览器；
+- 「投屏到仪表后声音消失」是未闭环问题，排查方案见 [HANDOVER.md](HANDOVER.md) §7.1（三组对照实验）。
+
+
 
 ---
 
@@ -236,59 +283,58 @@ MD → HU  VIDEO_FRAME 0x20001（持续）
 预设尺寸只作兜底；日志会打印「媒体协商画布 W×H」。
 本田分支详见 `archive/DECISIONS.md` 的 ADR-010。
 
+---
 
+## 6. 宿主适配层（`LocalCarLifeHost`）
 
 ### 6.1 为什么需要
 
 上游把 OPPO 的包名写死在 `MainActivity` 与 `AndroidManifest` 里。不同 ROM 的车联组件不同，
-且**入口 Activity、协议小版本、开通道顺序**都可能不同，因此抽出一层：
+且**入口 Activity、协议小版本、开通道顺序、设备信息字段号**都可能不同，所以抽成一个枚举，
+每个枚举值携带三项协议 trait：
 
-```java
-CarLifeHost host = CarLifeHost.detect(context);
-host.label();              // 首页显示名
-host.packageName();        // 是否安装（null = 未检测到）
-host.protocolMajor/Minor() // 4.0 / 4.1
-host.deferredChannels()    // 是否需要「先协商再开通道」
-host.officialDeviceInfo()  // HU 设备信息是否用官方字段号
-host.launch(activity)      // 拉起车联界面
-host.diagnose(context)     // 诊断页一行日志
-```
+| trait | 含义 |
+|---|---|
+| `protocolMinor` | 要协商的 CarLife 小版本（OPPO `0` → 4.0；小米 `1` → 4.1） |
+| `defersChannels` | 是否「先协商版本、再开其余通道」 |
+| `officialDeviceInfo` | `0x18003` 是否按官方 `CarlifeDeviceInfo` 字段号发 |
 
-### 6.2 检测顺序
+### 6.2 四个宿主
 
-`OPPO → 小米 → 通用候选`（`com.baidu.carlife.xiaomi`、`com.baidu.carlife` 等）。
-加新 ROM：在 `Brand` 枚举加一行，并在 `AndroidManifest.xml` 的 `<queries>` 里声明包名（否则检测恒为未安装）。
+| 枚举 | 包名 | 入口 | 协议 | 开通道 | 设备信息 |
+|---|---|---|---|---|---|
+| `OPPO` | `com.oplus.ocar` | `com.oplus.ocar.CarlifeActivity` | 4.0 | 先全开 | 旧字段 |
+| `XIAOMI` | `com.miui.carlink` | `CarlifeAdbActivity` → `UCAR_CONNECT_SETTINGS` → `UCarScreenSettingsActivity` → 桌面入口（逐级回退） | **4.1** | **先协商** | **官方** |
+| `VIVO_JOVI` | `com.vivo.carlauncher`（另需 `com.baidu.carlife.vivo`） | `CARLIFE_WLAN` / `CarLifeWlanConnectActivity` / `WIRELESS_CONNECT_GUIDE` | 4.0 | 先全开 | 旧字段 |
+| `BAIDU_CARLIFE` | `com.baidu.carlife` | `CarlifeActivity` / 桌面入口 | 4.0 | 先全开 | 旧字段 |
 
-### 6.3 已知差异
-
-| 宿主 | 入口 | 协议 | 开通道顺序 | 设备信息 |
-|---|---|---|---|---|
-| OPPO Car+ | `com.oplus.ocar.CarlifeActivity` | 4.0 | 先全开，再协商 | 旧字段（上游原样） |
-| 小米 CarWith | `com.miui.carlink.castfwk.usb.CarlifeAdbActivity` | 4.1 | 先协商，再开 | 官方 `CarlifeDeviceInfo` |
-| 通用 | 桌面入口 | 4.0 | 先全开 | 旧字段 |
+- 检测与选择：`installed(activity)` 过滤已装宿主，`resolve(preferred, installed)` 定当前宿主（用户可在设置里改）；
+- 会话侧一次注入：`ProjectionService` 调 `configureHost(protocolMinor, defersChannels, officialDeviceInfo)`；
+- 荣耀 `com.baidu.carlife.honor` 只做提示（`honorAdapterNeedsSeparateHost`），没有可用入口；
+- **加新 ROM**：枚举加一行 + `AndroidManifest.xml` 的 `<queries>` 声明包名（否则检测恒为「未安装」）+ 补一条单测。
 
 > 官方 `CarlifeDeviceInfo` 字段号：`1=os 2=board 3=bootloader 4=brand 5=cpu_abi … 13=manufacturer
-> 14=model 15=product`。
+> 14=model 15=product`。小米宿主按此发 15 个字段，OPPO 仍发旧的 5 个字段（零改动）。
 
 ---
 
 ## 7. 构建与验证
 
 ```powershell
-.toolchain\build.cmd                 # 单测 + lint + 打包
-.toolchain\build.cmd clean assembleDebug
-.toolchain\build.cmd testDebugUnitTest --tests "*.ProtocolTest"   # 只跑某组测试
+cmd /c ".toolchain\build.cmd"                 # 单测 + lint + 打包
+cmd /c ".toolchain\build.cmd clean assembleDebug"
+cmd /c ".toolchain\build.cmd testDebugUnitTest --tests ""*.CarLifeDeferredChannelTest"""
 ```
 
 - 工具链、SDK 版本、SHA-256 见 [archive/ARTIFACTS.md](archive/ARTIFACTS.md)。
-- 构建脚本做了三件必要的事：设 `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_USER_HOME`/`GRADLE_USER_HOME`、
-  把 `TEMP`/`TMP` 指到工作区、加 `--no-watch-fs`。
+- 构建脚本做了四件必要的事：设 `JAVA_HOME`/`ANDROID_HOME`/`ANDROID_USER_HOME`/`GRADLE_USER_HOME`、
+  把 `TEMP`/`TMP` 指到工作区、加 `--no-watch-fs`、统一 `--console=plain`。
 - 改过环境变量后先 `android\gradlew.bat --stop`，否则旧 daemon 可能沿用旧值导致诡异失败。
 
 **验证门槛**（提交前至少做到）：
 
-1. `testDebugUnitTest` 全绿（当前 56 项）；
-2. `lintDebug` 无 error（warning 允许存量）；
+1. `testDebugUnitTest` 无失败（当前 **108 项 / 20 个套件**；Windows 上 5 条延后通道用例可能因系统保留端口被跳过，见交接手册 §8 #14）；
+2. `lintDebug` 无 error（当前 0 error / 73 warning，warning 为上游存量，允许）；
 3. `aapt2 dump badging` 核对包名、版本、应用名。
 
 ---
@@ -334,7 +380,8 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
 
 ### 9.2 改画面参数
 
-- 全局帧率：`ProjectionService.selectFps` + 设置页下拉（当前 20/25/30）。
+- 全局帧率：`ProjectionService.carLifeFrameRates`（20/30/60）+ 设置页下拉；**默认 30**
+  （`DEFAULT_CARLIFE_FPS`，上游为 60，本地为省电下调，见 ADR-012）；只有 `output`/`source` 都空闲时才允许切换。
 - 单型号参数：对应 `StreamProfile` 工厂。
 - 关键帧间隔：`MirrorSession` 的 `KEY_I_FRAME_INTERVAL` 与 500ms 同步请求。
 
@@ -342,13 +389,13 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
 
 - 包名：`android/app/build.gradle.kts` 的 `applicationId`（`namespace` 不用动）。
 - 应用名：`res/values/strings.xml` 的 `app_name_variant`。
-- **版本（2026-12-02 起固定规则）**：每出一版，`versionCode` +1，`versionName` 在三位基线上
+- **版本（固定规则）**：每出一版，`versionCode` +1，`versionName` 在三位基线上
   追加第四位，且**第四位等于 versionCode**：
 
   ```text
-  1.0.7        versionCode 8   ← 旧规则（第四位未启用）
-  1.0.7.9      versionCode 9
-  1.0.7.10     versionCode 10
+  1.0.7        versionCode 8    ← 旧规则（第四位未启用）
+  1.0.10.21    versionCode 21
+  1.0.10.22    versionCode 22   ← 当前
   ```
 
   用脚本改，不要手写：
@@ -357,7 +404,7 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\bump-version.ps1
   ```
 
-  这样「关于」页显示的 `1.0.7.N` 就是安装编号，出问题时让用户报版本一目了然。
+  这样「关于」页显示的 `1.0.10.N` 就是安装编号，出问题时让用户报版本一目了然。
   改完仍需同步 `archive/ARTIFACTS.md`（版本号 + SHA-256）。
 
   整套发布（升版 → 构建 → 打包 → 刷新归档 → 打印归档文字）用一条命令跑完：
@@ -366,13 +413,14 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明"
   ```
 
-  流程与必做的归档项见 `HANDOVER.md` 第 3.1 节。
+  `release.ps1` 已不再自己跑 Gradle：先 `cmd /c ".toolchain\build.cmd"`，再用 `-SkipBuild` 跑脚本。
+  脚本本身必须是 UTF-8 **带 BOM**。流程与必做的归档项见 `HANDOVER.md` 第 4.3 节。
 
 ### 9.4 加新宿主（新 ROM）
 
-1. `CarLifeHost.Brand` 加枚举值（包名、Activity、协议号、是否延后开通道、是否官方设备信息）。
-2. `CarLifeHost.detect` 的检测顺序里加进去。
-3. `AndroidManifest.xml` `<queries>` 加包名。
+1. `LocalCarLifeHost` 枚举加一行（包名、入口、协议小版本、是否延后开通道、是否官方设备信息）。
+2. `AndroidManifest.xml` 的 `<queries>` 加包名——否则 `installed()` 恒为「未安装」。
+3. 补一条 `LocalCarLifeHostTest` 用例（协议 trait 与选择规则）。
 4. 先跑「车联入口诊断」确认入口可解析，再谈协议。
 
 ### 9.5 加界面语言
@@ -395,15 +443,33 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
 
 ## 11. 测试
 
+共 **20 个测试类、108 项**（部分类用参数化展开成多条）。协议类测试都在
+`android/app/src/test/java/com/example/carwithin/`，与源码同包，可直接引用包内可见的类型。
+
 | 测试类 | 覆盖 |
 |---|---|
-| `ProtocolTest` | 九号 RTP 头、时间戳扩展、序号回绕、心跳校验、Annex-B 转换、KCP 头与重传 |
-| `JpegProtocolTest` | JPEG 分片、mpv 心跳、复合 BYE、序号回绕 |
-| `TailingProtocolTest` | PXC 控制帧/配套帧、粘包与拆包、长度校验、逐帧反馈 |
-| `ProfileTest` | 预设参数、编码/解码往返、H.264 level、缩放与旋转、参数校验、设备名提示 |
-| `FramePacingTest` | 节奏、抖动、迟到帧、静态补帧、长停顿重对齐 |
-| `NinebotBleProtocolTest` | BLE 帧组装、导航 ACK 判定（v1.0.7） |
-| `NinebotJpegHeartbeatTest` | 心跳门控与超时（v1.0.7） |
+| `CarLifeDeferredChannelTest` | **#232 的异常回归**：延后开通道五条路径——后续通道超时只结束一次、端口晚开重试成功、开通道期间 stop、放弃本轮而 CMD 读线程仍活着、重试换新挑战 |
+| `LocalCarLifeHostTest` | 宿主枚举与选择规则、自动选择保持 OPPO、vivo 需双包、荣耀适配层不当同机宿主、三项协议 trait |
+| `HondaNwg150Test` | 本田预设画布与亿连方言、设备名与热点 SSID 双形态匹配 |
+| `ProfileTest` | 预设参数、裁剪/填充、像素上限、H.264 level、候选提示不暗示身份 |
+| `FramePacingTest` | 帧节奏、迟到帧、静态补帧、长停顿重对齐 |
+| `ProtocolTest` | 九号 7 寸 RTP/KCP 头 |
+| `JpegProtocolTest` | 九号 4.3 寸 JPEG 分片与序号回绕 |
+| `NinebotJpegHeartbeatTest` | JPEG 会话心跳门控与探测过期 |
+| `NinebotBleProtocolTest` | BLE 加密导航帧（对齐 iOS 向量）、重放拒绝、分片重组 |
+| `TailingProtocolTest` | PXC 控制帧/粘包/长度前缀与逐帧反馈 |
+| `EasyConnBleProtocolTest` | 亿连 BLE 握手帧、10 字节分片重组、凯越 450RR 配置、画布自适应 |
+| `ThinkerRideProtocolTest` | 思考者骑行协议（JSON 握手 + 视频流） |
+| `ZeehoIdentityTest` | 极核 HU 名称族校验 |
+| `BmsMeterProtocolTest` | 多品牌 BMS Modbus 帧、CRC 与分页读取 |
+| `P2pScanFilterTest` | P2P 设备名过滤与「显示全部」 |
+| `LanPreviewServerTest` | 局域网预览服务的路由与电池叠加图尺寸 |
+| `BatteryCardFrameTest` | 电池卡片帧选择与显隐 |
+| `AmapDockTest` | 高德图标在 dock 槽位的命中判定 |
+| `AndroidReleaseNotesTest` | 更新说明按平台筛选 |
 | `ExampleUnitTest` | 冒烟 |
 
 原则：**协议逻辑先写纯函数再写单测**，不要在 `MirrorSession` 这种大循环里塞不可测的分支。
+
+> 占用真实端口（7240/8240…）的用例只有 `CarLifeDeferredChannelTest`。若系统保留了这些端口，
+> 该类的 5 条会用 JUnit `Assume` 跳过并在报告里写明恢复命令，不会误报为失败。
