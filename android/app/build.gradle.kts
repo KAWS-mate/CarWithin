@@ -13,8 +13,8 @@ android {
         applicationId = "com.xmz28.carwithin.xiaomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.0.10.20"
+        versionCode = 21
+        versionName = "1.0.10.21"
         buildConfigField("String", "OFFICIAL_APPLICATION_ID", "\"com.xmz28.carwithin\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
