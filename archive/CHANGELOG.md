@@ -146,3 +146,7 @@ iOS 与安卓共享同一份仓库：`App/`、`Sources/`、`Tests/` 是 iOS 侧�
   7240/8240 划进保留段，bind 报 `Address already in use` 但 netstat 无监听），命中时用
   JUnit `Assume` 跳过并打印恢复命令；同时修掉两处潜在端口泄漏——测试自己设 `SO_REUSEADDR`、
   延迟绑定线程登记后由 `@After` join。
+- **发版脚本修正**：`release.ps1` 的归档步骤改为以 `origin/main` 的 merge-base 为基线
+  （此前不传参数，会按默认 `android-v1.0.7` 覆盖错误的补丁目录），补丁数统计与打印的
+  CHANGELOG 位置/源码分支不再写死 1.0.7；新增 `-Base`/`-Label` 覆盖，重打包用 `-SkipBump`。
+  该修正本身也进入补丁系列（0005）。

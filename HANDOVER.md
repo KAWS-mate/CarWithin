@@ -33,7 +33,7 @@ adb install -r .toolchain\out\CarWithin-1.0.10.22-xiaomi-honda.apk
 | 维度 | 值 |
 |---|---|
 | 分支 / 基线 | `xiaomi/android-1.0.10` / 上游 `origin/main 2f17f4f`（已含作者合并的 #232、#239） |
-| 本地改动 | 只碰 10 个文件：4 个补丁（`archive/patches/on-main-2f17f4f/`），**不与上游分叉**，随时可再同步（§10） |
+| 本地改动 | 只碰 10 个文件：5 个补丁（`archive/patches/on-main-2f17f4f/`），**不与上游分叉**，随时可再同步（§10） |
 | 包名 / 应用名 | `com.xmz28.carwithin.xiaomi` / 「CarWithin 小米版」 |
 | 版本 | `versionName 1.0.10.22` / `versionCode 22` |
 | 单测 | **108 项 / 20 个测试类**；本机复跑 103 通过 + 5 跳过（跳过的是延后通道用例，原因见 §8 #14） |
@@ -89,7 +89,7 @@ CARWITH/
 ├─ android/               ← 安卓工程（真正在改的部分）
 │  ├─ app/src/main/java/com/example/carwithin/
 │  ├─ app/src/test/java/com/example/carwithin/   ← 108 项单测
-│  ├─ tools/release.ps1   ← 一键发版（升版→构建→打包→刷新归档）
+│  ├─ tools/release.ps1   ← 发版助手（升版→打包→刷新归档，构建要先单独跑）
 │  ├─ tools/bump-version.ps1
 │  └─ README.md           ← 上游安卓说明（含兼容性表，本项目只加了一行）
 ├─ App/ Sources/ Tests/   ← iOS 源码（上游，本项目不动）
@@ -153,8 +153,11 @@ git commit -m "归档：刷新补丁系列（NNNN）"    # 归档
 git bundle verify archive\history\carwithin-history.bundle
 ```
 
-> `release.ps1` **不再自己跑构建**（Gradle daemon 会拖住 PowerShell 管道）。正确顺序是：
-> 先 `cmd /c ".toolchain\build.cmd"`，再跑 `release.ps1 -SkipBuild`。
+> `release.ps1` **不自己跑构建**（Gradle daemon 会拖住 PowerShell 管道）。正确顺序是：
+> 先 `cmd /c ".toolchain\build.cmd"`，再跑 `release.ps1 -Note "…"`。
+> 构建失败需要重打包时用 `-SkipBump`（沿用当前版本号，不白烧一个号）。
+> 归档步骤会自动以 `origin/main` 的 merge-base 为基线，把补丁写进 `archive/patches/on-main-<短哈希>/`；
+> 换基线时用 `-Base` / `-Label` 覆盖。
 > 脚本文件必须是 **UTF-8 带 BOM**，否则 PowerShell 5.1 会按 GBK 解析中文而报错。
 
 ### 4.4 归档原则（history/ 与 patches/）
@@ -267,7 +270,7 @@ CarWithin（本 App，扮演 HU）              小米 CarWith（MD）          
 | 3 | 构建报 `AccessDeniedException: …\Temp\kotlin-compiler-*.alive` | 系统临时目录对子进程不可写 | 只用 `.toolchain\build.cmd`（已把 TEMP/TMP 指到工作区） |
 | 4 | 构建报 SDK 许可未接受 / `AndroidLocationsBuildService` | 环境变量缺失或互相矛盾 | 只用 `build.cmd`；不要同时设 `ANDROID_SDK_HOME` 和 `ANDROID_USER_HOME` |
 | 5 | 构建莫名卡住、daemon 无输出 | 改了环境变量却复用旧 daemon | `android\gradlew.bat --stop` 后重跑 |
-| 6 | `release.ps1` 卡住不返回 | Gradle daemon 继承了 PowerShell 管道 | 先 `build.cmd`，再用 `release.ps1 -SkipBuild` |
+| 6 | `release.ps1` 卡住不返回 | Gradle daemon 继承了 PowerShell 管道 | 先 `build.cmd`，再跑 `release.ps1`（脚本自己不再调 Gradle） |
 | 7 | `release.ps1` 报中文乱码/语法错 | 文件被存成 UTF-8 无 BOM | 另存为 **UTF-8 with BOM** |
 | 8 | `git fetch` 报 `schannel: AcquireCredentialsHandle failed` | 本机 schannel TLS 不可用 | git 加 `-c http.sslBackend=openssl`；下载改用 Python（自带 OpenSSL） |
 | 9 | 推分支被拒：`refusing to allow a Personal Access Token to create or update workflow` | 分支含 `.github/workflows`，PAT 缺权限 | fine-grained PAT 开 **Workflows: Read and write**（连打 tag 也会被拒） |
@@ -380,5 +383,5 @@ git checkout android-v1.0.10           # 完全回到上游某个标签
 
 - **上游（xmz28）**：CarLife 协议栈、各仪表协议、编码链路、iOS 全部功能、构建脚本。本地分支不改其协议实现，只做宿主适配与少量私有改动。
 - **本地分支**：宿主适配（已回流上游）、本田 NWG150、独立包名/版本规则/更新屏蔽、30 FPS 与按需持锁、复制日志、归档与手册。
-- 分界线就是 `archive/patches/on-main-2f17f4f/` 里的 4 个补丁；补丁之外的都是上游代码。
+- 分界线就是 `archive/patches/on-main-2f17f4f/` 里的 5 个补丁；补丁之外的都是上游代码。
 - 许可：**AGPL-3.0**（`LICENSE`）。注意 [carone](https://github.com/taksssss/carone) 是 GPL-3.0，只可对照思路，不可复制代码（见 `DEVELOPMENT.md` §4.6）。

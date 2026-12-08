@@ -89,6 +89,7 @@ MainActivity 各页面（HOME / SETTINGS / OUTPUT / DIAGNOSTICS …）
 | `EasyConnBleLink.kt` / `EasyConnBleProtocol.kt` | 亿连系仪表的 BLE 辅助通道 | 纯逻辑部分有单测 |
 | `BmsMeterProtocols.kt` / `BmsDlProtocol.kt` / `BmsJbdSession.kt` | 多品牌 BMS 只读接入 | 上游 1.0.9 起 |
 | `InstrumentOutput.kt` | `InstrumentModel` 枚举、预设装配、型号匹配 | 新型号入口 |
+| `Target.java` | 手工指定的仪表目标（设备名 + MAC 的 record，含格式校验与匹配） | 找不到自动发现时用 |
 
 ---
 
@@ -345,7 +346,7 @@ cmd /c ".toolchain\build.cmd testDebugUnitTest --tests ""*.CarLifeDeferredChanne
 
 | 层 | 位置 | 看什么 |
 |---|---|---|
-| 应用内 | 设置 → 诊断与实验 → 连接日志 | 最近 **200 条**（带 `HH:mm:ss` 时间戳），页面顶部有「复制全部日志」 |
+| 应用内 | 设置 → 诊断与实验 → 连接日志 | 最近 **200 条**（带 `HH:mm:ss` 时间戳），页面顶部有「复制日志」 |
 | 应用内 | 设置 → 诊断与实验 → 车联入口诊断 | 宿主包名、版本号、入口是否可解析 |
 | 系统 | `adb logcat -s CarWithin CarWithinPreview` | 完整日志，含 `Log.i("CarWithin", …)` 与预览帧率 |
 
@@ -413,7 +414,9 @@ CarLife 全在本机回环，`tcpdump` 需 root。可行替代：在 `CarLifeLin
   powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明"
   ```
 
-  `release.ps1` 已不再自己跑 Gradle：先 `cmd /c ".toolchain\build.cmd"`，再用 `-SkipBuild` 跑脚本。
+  `release.ps1` 不自己跑 Gradle：先 `cmd /c ".toolchain\build.cmd"`，再跑脚本；
+构建失败要重打包时加 `-SkipBump`。它的归档步骤以 `origin/main` 的 merge-base 为基线
+（可用 `-Base` / `-Label` 覆盖），补丁落在 `archive/patches/on-main-<短哈希>/`。
   脚本本身必须是 UTF-8 **带 BOM**。流程与必做的归档项见 `HANDOVER.md` 第 4.3 节。
 
 ### 9.4 加新宿主（新 ROM）

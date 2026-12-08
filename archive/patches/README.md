@@ -5,7 +5,7 @@
 
 | 目录 | 基线 | 补丁数 | 内容 |
 |---|---|---|---|
-| `on-main-2f17f4f/` | `origin/main 2f17f4f` | 4 | **当前主线**：独立包名/四位版本号/更新屏蔽 → 省电（30 FPS + 按需持锁）→ 复制日志 → 延后通道用例的端口保留兜底 |
+| `on-main-2f17f4f/` | `origin/main 2f17f4f` | 5 | **当前主线**：独立包名/四位版本号/更新屏蔽 → 省电（30 FPS + 按需持锁）→ 复制日志 → 延后通道用例的端口保留兜底 |
 | `on-1.0.7/` | `android-v1.0.7` | 15 | 1.0.7 时代：小米适配 → 本田 NWG150 → 诊断增强 → 锁屏保活（历史保留） |
 | `on-1.0.0/` | `android-v1.0.0` | 1 | 最早的 1.0.0 版小米适配（历史保留，不再更新） |
 
@@ -26,6 +26,7 @@ git am archive/patches/on-main-2f17f4f/0001-5f87ef3.patch
 git am archive/patches/on-main-2f17f4f/0002-794a13b.patch
 git am archive/patches/on-main-2f17f4f/0003-9373b81.patch
 git am archive/patches/on-main-2f17f4f/0004-346beaa.patch
+git am archive/patches/on-main-2f17f4f/0005-213004b.patch
 ```
 
 ```powershell
@@ -42,7 +43,7 @@ git apply --check archive/patches/on-main-2f17f4f/0001-5f87ef3.patch
 
 ## 已验证
 
-- `on-main-2f17f4f/`：四个补丁可在原始 `origin/main` 上依次 `git am`，重放后 `android/` 与
+- `on-main-2f17f4f/`：五个补丁可在原始 `origin/main` 上依次 `git am`，重放后 `android/` 与
   `xiaomi/android-1.0.10` **完全一致**（2026-12-08 用临时 worktree 实测：`git diff` 无输出）。
 - `on-1.0.7/`：十五个补丁可在原始 `android-v1.0.7` 上依次应用（2026-12-02/03 分批验证）。
 - 重放后需自行确认：`LocalCarLifeHost.kt` 存在、`applicationId` 为 `com.xmz28.carwithin.xiaomi`、

@@ -20,11 +20,12 @@ archive/
 │  └─ carwithin-history.bundle       完整 git 历史（生成物，不纳入版本库）
 └─ patches/
    ├─ README.md                      补丁序列说明
-   ├─ on-main-2f17f4f/               **当前主线**（基线 origin/main，4 个补丁）
+   ├─ on-main-2f17f4f/               **当前主线**（基线 origin/main，5 个补丁）
    │  ├─ 0001-5f87ef3.patch          独立包名 / 四位版本号 / 更新屏蔽
    │  ├─ 0002-794a13b.patch          省电：30 FPS + 按需持锁
    │  ├─ 0003-9373b81.patch          复制日志与私有配置
    │  ├─ 0004-346beaa.patch          延后通道用例的端口保留兜底
+│  ├─ 0005-213004b.patch          发版脚本按 merge-base 取基线
    │  └─ MANIFEST.md
    ├─ on-1.0.7/                      1.0.7 时代（15 个补丁，基线 android-v1.0.7）
    │  ├─ 0001-6dfa927.patch … 0015-fed66e1.patch
@@ -96,7 +97,7 @@ git diff android-v1.0.0 android-v1.0.7 -- android/        # 两个版本之间�
 `MANIFEST.md`（序号、哈希、标题、规模）：
 
 ```powershell
-# 当前主线：重建「上游 main + 本地私有改动」（4 个补丁）
+# 当前主线：重建「上游 main + 本地私有改动」（5 个补丁）
 git checkout -b try-local origin/main
 git am archive\patches\on-main-2f17f4f\0001-5f87ef3.patch
 git am archive\patches\on-main-2f17f4f\0002-794a13b.patch
@@ -126,7 +127,7 @@ git apply --check archive\patches\on-main-2f17f4f\0001-5f87ef3.patch
 - 工具链与构建产物；
 - 任何通信凭据。
 
-当前 `on-main-2f17f4f` 系列涵盖（4 个补丁，基线 `origin/main 2f17f4f`）：
+当前 `on-main-2f17f4f` 系列涵盖（5 个补丁，基线 `origin/main 2f17f4f`）：
 
 ```text
 android/README.md                                     （兼容性表加一行：小米 CarWith）
@@ -153,8 +154,11 @@ android/tools/release.ps1 / bump-version.ps1          （新增，发版与版�
 
   ```powershell
   cmd /c ".toolchain\build.cmd"                                                # 构建 + 单测 + lint
-  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明" -SkipBuild
+  powershell -NoProfile -ExecutionPolicy Bypass -File android\tools\release.ps1 -Note "一句话说明"
   ```
+
+  构建失败需要重打包时给 `release.ps1` 加 `-SkipBump`（不升版本号）。脚本会把补丁刷新到
+  `archive/patches/on-main-<origin/main 的短哈希>/`，换基线时用 `-Base` / `-Label`。
 
   然后按脚本打印的三段文字更新 `CHANGELOG.md`、`ARTIFACTS.md`、`REFS.md`，
   最后 `git add archive && git commit -m "归档：刷新补丁系列（NNNN）"`。
